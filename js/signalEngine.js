@@ -390,8 +390,67 @@
     return transitions;
   }
 
+  /**
+   * Create a manual One-Click Trading order in the requested direction (BUY / SELL)
+   * using live ATR volatility for SL, TP1, and TP2.
+   */
+  function createManualOrder(candles, pairConfig, tfConfig, forcedSide) {
+    const side = forcedSide === 'SELL' ? 'SELL' : 'BUY';
+    if (!candles || !candles.length) return null;
+
+    const evalRes = evaluate(candles, pairConfig, tfConfig, { force: true });
+    const last = candles[candles.length - 1];
+    const price = last.close;
+    const atr = evalRes?.atr || price * pairConfig.baseVol * 1.5;
+
+    const minStop = Math.max(price * 0.00045, Math.pow(10, -pairConfig.decimals) * 8);
+    const slDist = Math.max(atr * tfConfig.atrSlMult, minStop);
+    const tp1Dist = slDist * tfConfig.tp1Rr;
+    const tp2Dist = slDist * tfConfig.tp2Rr;
+
+    const entry = roundTo(price, pairConfig.decimals);
+    const sl = roundTo(side === 'BUY' ? entry - slDist : entry + slDist, pairConfig.decimals);
+    const tp1 = roundTo(side === 'BUY' ? entry + tp1Dist : entry - tp1Dist, pairConfig.decimals);
+    const tp2 = roundTo(side === 'BUY' ? entry + tp2Dist : entry - tp2Dist, pairConfig.decimals);
+
+    const conf =
+      evalRes?.ready && evalRes.side === side
+        ? evalRes.confidence
+        : Math.max(55, Math.min(82, evalRes?.confidence ? 100 - evalRes.confidence + 40 : 65));
+
+    return {
+      id: `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      pair: pairConfig.symbol,
+      decimals: pairConfig.decimals,
+      assetClass: pairConfig.assetClass,
+      unitLabel: pairConfig.unitLabel,
+      contractSize: pairConfig.contractSize,
+      timeframe: tfConfig.key,
+      tfSeconds: tfConfig.seconds,
+      side,
+      confidence: Math.round(conf),
+      entry,
+      sl,
+      tp1,
+      tp2,
+      rr1: tfConfig.tp1Rr,
+      rr2: tfConfig.tp2Rr,
+      atr: roundTo(atr, pairConfig.decimals),
+      factors: ['One-Click Execution', `ATR ${roundTo(atr, pairConfig.decimals)}`],
+      status: 'OPEN',
+      tp1Hit: false,
+      finalized: false,
+      resultR: 0,
+      candleTime: last.time,
+      createdAt: Date.now(),
+      closedAt: null,
+      isForced: true,
+    };
+  }
+
   TradeTime.SignalEngine = {
     evaluate,
     evaluateOutcomes,
+    createManualOrder,
   };
 })(window);
