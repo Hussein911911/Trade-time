@@ -32,12 +32,17 @@
     showOneClick: true,
     showTicketPane: true,
     crosshairOn: true,
+    mobileTab: 'chart',
   };
 
   const dom = {};
 
   function cacheDom() {
     const ids = [
+      'app',
+      'mobileNavBar',
+      'mobOpenBadge',
+      'ticketQuickScanBtn',
       'menuAddSymbolBtn',
       'toggleTicketPaneBtn',
       'toggleOneClickBtn',
@@ -410,6 +415,38 @@
     });
   }
 
+  function setMobileTab(tab) {
+    const valid = ['quotes', 'chart', 'trade', 'history', 'more'];
+    if (!valid.includes(tab)) return;
+    state.mobileTab = tab;
+
+    if (dom.app) {
+      valid.forEach((t) => dom.app.classList.remove(`mob-tab-${t}`));
+      dom.app.classList.add(`mob-tab-${tab}`);
+    }
+
+    if (dom.mobileNavBar) {
+      dom.mobileNavBar.querySelectorAll('.mob-nav-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.mob === tab);
+      });
+    }
+
+    if (tab === 'trade' || tab === 'history' || tab === 'more') {
+      const targetTb = tab === 'trade' ? 'OPEN' : tab === 'history' ? 'HISTORY' : 'JOURNAL';
+      state.toolboxTab = targetTb;
+      if (dom.toolboxTabs) {
+        dom.toolboxTabs.querySelectorAll('.tb-tab').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tb === targetTb);
+        });
+      }
+      renderTradeLog();
+    }
+
+    if (tab === 'chart') {
+      setTimeout(() => ChartManager.resize(), 40);
+    }
+  }
+
   async function selectPair(symbol) {
     const resolved = Config.resolvePairConfig(symbol, state.customPairs);
     if (
@@ -418,6 +455,10 @@
       !Config.DEFAULT_PAIRS.some((p) => p.symbol === resolved.symbol)
     ) {
       state.customPairs.push(resolved);
+    }
+
+    if (window.innerWidth <= 900 && state.mobileTab === 'quotes') {
+      setMobileTab('chart');
     }
 
     if (state.pairSymbol === resolved.symbol && state.candles.length) return;
@@ -859,6 +900,10 @@
     dom.logCountBadge.textContent = String(state.signals.length);
     dom.openCountBadge.textContent = String(openCount);
     dom.closedCountBadge.textContent = String(closedCount);
+    if (dom.mobOpenBadge) {
+      dom.mobOpenBadge.textContent = String(openCount);
+      dom.mobOpenBadge.classList.toggle('hidden', openCount === 0);
+    }
 
     const isStats = state.toolboxTab === 'STATS';
     const isJournal = state.toolboxTab === 'JOURNAL';
@@ -961,6 +1006,9 @@
 
     ChartManager.highlightSignal(sig, true);
     updateRiskCalculator();
+    if (window.innerWidth <= 900) {
+      setMobileTab('chart');
+    }
   }
 
   function formatR(r) {
@@ -1018,6 +1066,16 @@
   }
 
   function bindEvents() {
+    if (dom.mobileNavBar) {
+      dom.mobileNavBar.querySelectorAll('.mob-nav-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setMobileTab(btn.dataset.mob));
+      });
+    }
+
+    if (dom.ticketQuickScanBtn) {
+      dom.ticketQuickScanBtn.addEventListener('click', () => dom.forceScanBtn.click());
+    }
+
     dom.pairSelectMobile.addEventListener('change', (e) => selectPair(e.target.value));
 
     dom.timeframeSelector.querySelectorAll('.tf-btn').forEach((btn) => {

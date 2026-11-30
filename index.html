@@ -19,7 +19,7 @@
   </script>
 </head>
 <body>
-  <div id="app" class="mt5-terminal">
+  <div id="app" class="mt5-terminal mob-tab-chart">
     <!-- ROW 1: MT5 TOP TITLE & MENU BAR -->
     <header class="mt5-menubar">
       <div class="menubar-left">
@@ -295,7 +295,10 @@
             <span class="panel-cap" id="signalCardTitle">Order Ticket</span>
             <span id="selectedSignalHint" class="mt5-tag gold hidden">PINNED</span>
           </div>
-          <button type="button" id="jumpLatestBtn" class="btn-link-xs hidden">Latest</button>
+          <div class="panel-bar-actions">
+            <button type="button" id="ticketQuickScanBtn" class="btn-link-xs">+ AI Scan</button>
+            <button type="button" id="jumpLatestBtn" class="btn-link-xs hidden">Latest</button>
+          </div>
         </div>
 
         <div class="ticket-scroll">
@@ -450,6 +453,47 @@
         <button type="button" class="tb-tab" data-tb="JOURNAL">Journal <span id="journalCountBadge" class="tb-num">0</span></button>
       </div>
     </footer>
+
+    <!-- AUTHENTIC MT5 MOBILE APP BOTTOM SQUARE NAVIGATION BAR (<= 900px) -->
+    <nav class="mt5-mobile-nav" id="mobileNavBar" aria-label="MT5 Mobile Navigation">
+      <button type="button" class="mob-nav-btn" data-mob="quotes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M7 4v16M7 4l-3 3M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Quotes</span>
+      </button>
+
+      <button type="button" class="mob-nav-btn active" data-mob="chart">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M6 4v16M6 8h2v6H6zM12 3v18M12 10h2v7h-2zM18 5v14M18 7h2v5h-2z" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Chart</span>
+      </button>
+
+      <button type="button" class="mob-nav-btn" data-mob="trade">
+        <span class="mob-nav-badge hidden" id="mobOpenBadge">0</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 17l6-6 4 4 8-8" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M17 7h4v4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Trade</span>
+      </button>
+
+      <button type="button" class="mob-nav-btn" data-mob="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+          <path d="M8 9h8M8 13h8M8 17h5" stroke-linecap="round" />
+        </svg>
+        <span>History</span>
+      </button>
+
+      <button type="button" class="mob-nav-btn" data-mob="more">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2l2.4 4.8L20 8l-4 3.9.9 5.5L12 14.8l-4.9 2.6.9-5.5L4 8l5.6-1.2L12 2z" stroke-linejoin="round" />
+        </svg>
+        <span>Bot / EA</span>
+      </button>
+    </nav>
   </div>
 
   <!-- CUSTOM SYMBOL MODAL -->

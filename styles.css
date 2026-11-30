@@ -1276,6 +1276,11 @@ body {
 .toast-title { font-size: 11.5px; font-weight: 700; }
 .toast-msg { font-size: 11px; color: var(--text-muted); }
 
+/* MT5 MOBILE BOTTOM NAVIGATION BAR (HIDDEN ON DESKTOP) */
+.mt5-mobile-nav {
+  display: none;
+}
+
 /* RESPONSIVE */
 @media (max-width: 1180px) {
   .mt5-body {
@@ -1286,37 +1291,232 @@ body {
   }
 }
 
-@media (max-width: 860px) {
-  .mt5-body {
-    grid-template-columns: 1fr;
+@media (max-width: 900px) {
+  .mt5-terminal {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding: 2px 2px calc(58px + env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
   }
+
+  .mt5-menubar {
+    padding: 4px 7px;
+    min-height: 36px;
+  }
+
   .pair-select-mobile {
     display: inline-block;
   }
-  .mt5-left-dock {
-    order: 2;
-  }
-  .chart-pane {
-    order: 1;
-  }
-  .right-ticket-dock {
-    order: 3;
-  }
-  .chart-canvas-wrap,
-  .chart-stage {
-    min-height: 340px;
-    height: 360px;
-  }
-  .chart-ai-badge {
-    top: auto;
-    bottom: 28px;
-    right: 60px;
-  }
-  .tb-kpi-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+
   .hide-sm,
   .hide-xs {
     display: none;
+  }
+
+  .mt5-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .mt5-body.ticket-collapsed .right-ticket-dock {
+    display: flex;
+  }
+
+  /* Default: hide all main sections on mobile, then reveal only active MT5 Mobile Tab */
+  .mt5-toolbar,
+  .mt5-left-dock,
+  .market-watch-panel,
+  .navigator-panel,
+  .chart-pane,
+  .right-ticket-dock,
+  .mt5-toolbox {
+    display: none;
+  }
+
+  /* TAB 1: QUOTES (Market Watch full screen) */
+  .mt5-terminal.mob-tab-quotes .mt5-left-dock {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .mt5-terminal.mob-tab-quotes .market-watch-panel {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* TAB 2: CHART (Toolbar + Full-Screen Chart) */
+  .mt5-terminal.mob-tab-chart .mt5-toolbar {
+    display: flex;
+    padding: 4px 6px;
+    gap: 5px;
+  }
+  .mt5-terminal.mob-tab-chart .mt5-new-order-btn span {
+    display: none;
+  }
+  .mt5-terminal.mob-tab-chart .mt5-new-order-btn {
+    padding: 4px 7px;
+  }
+  .mt5-terminal.mob-tab-chart .toolbar-ticker {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+    padding-top: 2px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .mt5-terminal.mob-tab-chart .chart-pane {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .mt5-terminal.mob-tab-chart .chart-canvas-wrap,
+  .mt5-terminal.mob-tab-chart .chart-stage {
+    flex: 1;
+    height: 100%;
+    min-height: 260px;
+  }
+  .mt5-terminal.mob-tab-chart .chart-ai-badge {
+    top: auto;
+    bottom: 26px;
+    right: 60px;
+  }
+
+  /* TAB 3: TRADE (Toolbox Open Positions + Account Summary + Order Ticket) */
+  .mt5-terminal.mob-tab-trade .mt5-body {
+    flex: 0 0 auto;
+    max-height: 48%;
+  }
+  .mt5-terminal.mob-tab-trade .right-ticket-dock {
+    display: flex;
+  }
+  .mt5-terminal.mob-tab-trade .mt5-toolbox {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .mt5-terminal.mob-tab-trade .tb-table-scroll {
+    flex: 1;
+    height: auto;
+    min-height: 110px;
+  }
+
+  /* TAB 4: HISTORY (Toolbox History & Exposure full screen) */
+  .mt5-terminal.mob-tab-history .mt5-body {
+    display: none;
+  }
+  .mt5-terminal.mob-tab-history .mt5-toolbox {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .mt5-terminal.mob-tab-history .tb-table-scroll,
+  .mt5-terminal.mob-tab-history .tb-stats-view {
+    flex: 1;
+    height: auto;
+  }
+
+  /* TAB 5: BOT / EA (Navigator EA + Indicators + Live Journal) */
+  .mt5-terminal.mob-tab-more .mt5-body {
+    flex: 0 0 auto;
+    max-height: 55%;
+  }
+  .mt5-terminal.mob-tab-more .mt5-left-dock {
+    display: flex;
+  }
+  .mt5-terminal.mob-tab-more .navigator-panel {
+    display: flex;
+  }
+  .mt5-terminal.mob-tab-more .mt5-toolbox {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .mt5-terminal.mob-tab-more .tb-journal-view {
+    flex: 1;
+    height: auto;
+  }
+
+  .tb-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* Fixed MT5 Mobile Bottom Square Navigation Bar */
+  .mt5-mobile-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 55;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 2px;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    background: #111622;
+    border-top: 1px solid var(--border-dock);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
+  }
+
+  .mob-nav-btn {
+    position: relative;
+    border: 1px solid transparent;
+    background: #161c2b;
+    border-radius: 6px;
+    padding: 6px 2px 5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .mob-nav-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .mob-nav-btn.active {
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.35);
+    color: var(--blue-bright);
+  }
+
+  .mob-nav-btn[data-mob="chart"].active {
+    background: rgba(245, 183, 0, 0.14);
+    border-color: rgba(245, 183, 0, 0.38);
+    color: var(--gold-bright);
+  }
+
+  .mob-nav-badge {
+    position: absolute;
+    top: 3px;
+    right: 10px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: var(--blue);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+  }
+
+  .toast-stack {
+    bottom: 66px;
+    right: 8px;
+    left: 8px;
+    max-width: none;
   }
 }
