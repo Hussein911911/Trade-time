@@ -3,15 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>TRADE-TIME // Multi-Asset Scalping Terminal</title>
+  <title>TRADE-TIME — Modern Scalping Terminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="styles.css" />
-  <!-- Lightweight Charts v4 via CDN with automatic local vendor fallback -->
   <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
   <script>
     if (!window.LightweightCharts) {
@@ -20,433 +19,372 @@
   </script>
 </head>
 <body>
-  <div id="app" class="terminal-shell">
-    <!-- TOP CONTROL BAR -->
-    <header class="top-bar">
-      <div class="top-bar-left">
+  <div id="app" class="app-shell">
+    <!-- MODERN FLOATING TOP NAV -->
+    <header class="navbar">
+      <div class="nav-left">
         <div class="brand">
-          <div class="brand-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
               <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
-          <div class="brand-text">
-            <span class="brand-name">TRADE-TIME</span>
-            <span class="brand-sub">SCALP ENGINE v2.4</span>
-          </div>
+          <span class="brand-title">TradeTime</span>
         </div>
 
-        <div class="divider-v" aria-hidden="true"></div>
-
-        <!-- Market / Pair Selector + Custom Symbol -->
-        <div class="pair-control-group">
-          <div class="pair-pills" id="pairPills" role="tablist" aria-label="Trading Pairs">
-            <!-- Populated dynamically by app.js -->
-          </div>
-
-          <div class="pair-dropdown-wrap">
-            <select id="pairSelectMobile" class="select-control" aria-label="Select trading pair"></select>
-            <button
-              id="customPairBtn"
-              type="button"
-              class="btn-icon-text"
-              title="Add or switch to a custom symbol"
-            >
-              <span class="plus-glyph">+</span>
-              <span class="btn-label-sm">Custom</span>
-            </button>
-          </div>
+        <!-- Market Pills -->
+        <div class="market-bar">
+          <div class="pair-pills" id="pairPills" role="tablist" aria-label="Trading Pairs"></div>
+          <select id="pairSelectMobile" class="pair-select-mobile" aria-label="Select trading pair"></select>
+          <button id="customPairBtn" type="button" class="btn-soft-pill" title="Add custom market pair">
+            <span>+ Pair</span>
+          </button>
         </div>
       </div>
 
-      <div class="top-bar-right">
-        <!-- Timeframe Selector -->
-        <div class="tf-group" id="timeframeSelector" role="tablist" aria-label="Timeframe">
+      <div class="nav-center">
+        <div class="segmented-tf" id="timeframeSelector" role="tablist" aria-label="Timeframe">
           <button type="button" class="tf-btn active" data-tf="1m">1m</button>
           <button type="button" class="tf-btn" data-tf="5m">5m</button>
           <button type="button" class="tf-btn" data-tf="15m">15m</button>
           <button type="button" class="tf-btn" data-tf="1H">1H</button>
           <button type="button" class="tf-btn" data-tf="4H">4H</button>
         </div>
+      </div>
 
-        <div class="divider-v hide-sm" aria-hidden="true"></div>
-
-        <!-- Feed Status & Sound Toggle -->
-        <div class="status-controls">
-          <div id="dbStatusBadge" class="db-badge connecting" title="Supabase Database Sync Status">
-            <span class="db-dot"></span>
-            <span id="dbStatusText">DB SYNC...</span>
-          </div>
-
-          <div id="feedStatusBadge" class="feed-badge simulated" title="Data Feed Status">
-            <span class="pulse-dot"></span>
-            <span id="feedStatusText">SIMULATED FEED</span>
-          </div>
-
-          <button
-            id="soundToggleBtn"
-            type="button"
-            class="btn-sound active"
-            aria-pressed="true"
-            title="Toggle sound alerts"
-          >
-            <svg id="soundIconOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M11 5L6 9H2v6h4l5 4V5z" />
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-            </svg>
-            <svg id="soundIconOff" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M11 5L6 9H2v6h4l5 4V5z" />
-              <line x1="23" y1="9" x2="17" y2="15" />
-              <line x1="17" y1="9" x2="23" y2="15" />
-            </svg>
-            <span class="sound-label">SFX</span>
-          </button>
+      <div class="nav-right">
+        <div id="feedStatusBadge" class="status-pill-nav simulated" title="Market Data Source">
+          <span class="live-dot"></span>
+          <span id="feedStatusText">SIMULATED</span>
         </div>
+
+        <div id="dbStatusBadge" class="status-pill-nav db connecting" title="Supabase Cloud Sync">
+          <span class="db-dot"></span>
+          <span id="dbStatusText">SYNCING</span>
+        </div>
+
+        <button id="soundToggleBtn" type="button" class="icon-btn active" aria-pressed="true" title="Toggle sound alerts">
+          <svg id="soundIconOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          </svg>
+          <svg id="soundIconOff" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+        </button>
+
+        <button id="authBtn" type="button" class="btn-account" title="Sign in to sync trades privately">
+          <span class="account-avatar" id="authAvatar">G</span>
+          <span id="authBtnLabel">Sign In</span>
+        </button>
       </div>
     </header>
 
-    <!-- MAIN WORKSPACE -->
-    <main class="workspace">
-      <!-- LEFT / MAIN AREA: CHART & LIVE TELEMETRY -->
-      <section class="chart-column" aria-label="Interactive Trading Chart">
-        <!-- Market Telemetry Strip -->
-        <div class="ticker-strip">
-          <div class="ticker-main">
-            <div class="ticker-symbol-wrap">
-              <span id="tickerSymbol" class="ticker-symbol">BTC/USDT</span>
-              <span id="tickerAssetTag" class="asset-tag">CRYPTO</span>
-              <span id="tickerTfTag" class="tf-tag">1m</span>
+    <!-- MAIN MODERN WORKSPACE -->
+    <main class="dashboard-grid">
+      <!-- LEFT PRIMARY COLUMN: HERO PRICE + CHART + RECENT SIGNALS -->
+      <div class="primary-column">
+        <!-- Hero Price Header -->
+        <section class="glass-card price-hero">
+          <div class="price-hero-left">
+            <div class="asset-identity">
+              <h1 id="tickerSymbol" class="hero-symbol">BTC/USDT</h1>
+              <span id="tickerAssetTag" class="pill-tag blue">CRYPTO</span>
+              <span id="tickerTfTag" class="pill-tag gold">1m</span>
             </div>
-            <div class="ticker-price-wrap">
-              <span id="livePrice" class="live-price">--</span>
-              <span id="priceChangePct" class="price-change neutral">0.00%</span>
-            </div>
-          </div>
-
-          <div class="ticker-metrics">
-            <div class="metric-cell">
-              <span class="metric-label">SESSION HIGH</span>
-              <span id="metricHigh" class="metric-val mono">--</span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-label">SESSION LOW</span>
-              <span id="metricLow" class="metric-val mono">--</span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-label">ATR (14)</span>
-              <span id="metricAtr" class="metric-val mono accent-gold">--</span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-label">RSI (14)</span>
-              <span id="metricRsi" class="metric-val mono">--</span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-label">BAR CLOSE</span>
-              <span id="candleCountdown" class="metric-val mono accent-blue">00:00</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Chart Card -->
-        <div class="chart-card">
-          <!-- Chart HUD & Controls -->
-          <div class="chart-hud">
-            <div class="hud-ohlcv" id="hudOhlcv">
-              <span class="hud-item">O <b id="hudO">--</b></span>
-              <span class="hud-item">H <b id="hudH">--</b></span>
-              <span class="hud-item">L <b id="hudL">--</b></span>
-              <span class="hud-item">C <b id="hudC">--</b></span>
-              <span class="hud-item hide-xs">VOL <b id="hudV">--</b></span>
-              <span class="hud-ema fast">EMA9 <b id="hudEma9">--</b></span>
-              <span class="hud-ema slow">EMA21 <b id="hudEma21">--</b></span>
-            </div>
-
-            <div class="chart-toggles">
-              <button type="button" id="toggleEmaBtn" class="chip-toggle active" title="Toggle EMA 9/21 Overlays">
-                EMA 9/21
-              </button>
-              <button type="button" id="toggleVolBtn" class="chip-toggle active" title="Toggle Volume Histogram">
-                VOL
-              </button>
-              <button type="button" id="toggleLinesBtn" class="chip-toggle active" title="Toggle Entry/TP/SL Price Lines">
-                TP/SL LINES
-              </button>
-              <button type="button" id="fitChartBtn" class="chip-toggle" title="Reset Zoom & Fit Chart">
-                FIT
-              </button>
+            <div class="hero-price-row">
+              <span id="livePrice" class="hero-price mono">--</span>
+              <span id="priceChangePct" class="change-pill neutral">0.00%</span>
             </div>
           </div>
 
-          <!-- Chart Viewport -->
-          <div id="chartContainer" class="chart-viewport">
+          <div class="price-hero-metrics">
+            <div class="kpi-mini">
+              <span class="kpi-label">High</span>
+              <span id="metricHigh" class="kpi-val mono">--</span>
+            </div>
+            <div class="kpi-mini">
+              <span class="kpi-label">Low</span>
+              <span id="metricLow" class="kpi-val mono">--</span>
+            </div>
+            <div class="kpi-mini">
+              <span class="kpi-label">ATR (14)</span>
+              <span id="metricAtr" class="kpi-val mono text-gold">--</span>
+            </div>
+            <div class="kpi-mini">
+              <span class="kpi-label">RSI (14)</span>
+              <span id="metricRsi" class="kpi-val mono">--</span>
+            </div>
+            <div class="kpi-mini">
+              <span class="kpi-label">Candle Close</span>
+              <span id="candleCountdown" class="kpi-val mono text-blue">00:00</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Interactive Chart Card -->
+        <section class="glass-card chart-card">
+          <div class="chart-toolbar">
+            <div class="ohlc-strip" id="hudOhlcv">
+              <span>O <strong id="hudO">--</strong></span>
+              <span>H <strong id="hudH">--</strong></span>
+              <span>L <strong id="hudL">--</strong></span>
+              <span>C <strong id="hudC">--</strong></span>
+              <span class="hide-xs">V <strong id="hudV">--</strong></span>
+              <span class="ema-tag fast">EMA9 <strong id="hudEma9">--</strong></span>
+              <span class="ema-tag slow">EMA21 <strong id="hudEma21">--</strong></span>
+            </div>
+
+            <div class="chart-pills">
+              <button type="button" id="toggleEmaBtn" class="tool-chip active">EMA</button>
+              <button type="button" id="toggleVolBtn" class="tool-chip active">Vol</button>
+              <button type="button" id="toggleLinesBtn" class="tool-chip active">Levels</button>
+              <button type="button" id="fitChartBtn" class="tool-chip">Fit</button>
+            </div>
+          </div>
+
+          <div id="chartContainer" class="chart-stage">
             <canvas id="fallbackChartCanvas" class="fallback-canvas hidden"></canvas>
-            <div id="chartLoadingOverlay" class="chart-loading">
-              <div class="spinner"></div>
-              <span>Connecting market feed...</span>
+            <div id="chartLoadingOverlay" class="chart-loader">
+              <div class="loader-ring"></div>
+              <span>Connecting market stream...</span>
             </div>
           </div>
 
-          <!-- Chart Bottom Confluence Scanner Bar -->
-          <div class="scanner-bar">
-            <div class="scanner-left">
-              <span class="scanner-label">CONFLUENCE SCANNER</span>
-              <span id="scannerRegimeBadge" class="regime-badge neutral">NEUTRAL</span>
-              <span id="scannerSummary" class="scanner-summary">Waiting for sufficient bars...</span>
+          <!-- Confluence Bar -->
+          <div class="confluence-footer">
+            <div class="conf-left">
+              <span class="conf-tag-label">AI Confluence</span>
+              <span id="scannerRegimeBadge" class="regime-pill neutral">NEUTRAL</span>
+              <span id="scannerSummary" class="conf-summary">Analyzing price structure...</span>
             </div>
-            <div class="scanner-right">
-              <span class="scanner-conf-label">LIVE SCORE</span>
-              <div class="mini-meter">
-                <div id="scannerMeterFill" class="mini-meter-fill" style="width: 0%"></div>
+            <div class="conf-right">
+              <div class="conf-track">
+                <div id="scannerMeterFill" class="conf-fill" style="width: 0%"></div>
               </div>
-              <span id="scannerScoreText" class="mono scanner-score">--%</span>
+              <span id="scannerScoreText" class="conf-pct mono">--%</span>
             </div>
           </div>
-        </div>
+        </section>
 
-        <!-- LIVE SIGNALS & TRADE LOG (Desktop under chart or full-width lower area; moved cleanly inside workspace) -->
-        <div class="panel-card trade-log-card">
-          <div class="panel-header">
-            <div class="panel-title-group">
-              <h2 class="panel-title">LIVE SIGNALS &amp; TRADE LOG</h2>
-              <span id="logCountBadge" class="count-pill">0</span>
+        <!-- Modern Signals Feed -->
+        <section class="glass-card signals-feed-card">
+          <div class="card-head">
+            <div class="card-head-left">
+              <h2 class="card-title">Trade Signals</h2>
+              <span id="logCountBadge" class="count-badge">0</span>
             </div>
-            <div class="log-controls">
-              <div class="filter-pills" id="logFilterPills">
+
+            <div class="card-head-actions">
+              <div class="filter-tabs" id="logFilterPills">
                 <button type="button" class="filter-btn active" data-filter="ALL">All</button>
                 <button type="button" class="filter-btn" data-filter="OPEN">Open</button>
                 <button type="button" class="filter-btn" data-filter="CLOSED">Closed</button>
               </div>
-              <button type="button" id="clearHistoryBtn" class="btn-danger-ghost" title="Clear all logged signals and reset session stats">
-                Clear History
-              </button>
+              <button type="button" id="clearHistoryBtn" class="btn-clear-soft">Clear</button>
             </div>
           </div>
 
-          <div class="table-scroll">
-            <table class="trade-table" id="tradeTable">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Pair / TF</th>
-                  <th>Side</th>
-                  <th>Conf</th>
-                  <th>Entry</th>
-                  <th>TP1 / TP2</th>
-                  <th>SL</th>
-                  <th>Status</th>
-                  <th class="text-right">Result</th>
-                </tr>
-              </thead>
-              <tbody id="tradeLogBody">
-                <tr class="empty-row">
-                  <td colspan="9">
-                    No signals emitted yet. Enable Auto-Signal or click <strong>Force Scan</strong> to generate a setup.
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- RIGHT SIDEBAR: SCALPING BOT CONTROL, ACTIVE SIGNAL, RISK CALC, STATS -->
-      <aside class="bot-column" aria-label="Scalping Bot & Risk Controls">
-        <!-- 1. Bot Master Control Card -->
-        <section class="panel-card bot-control-card">
-          <div class="panel-header">
-            <div class="panel-title-group">
-              <span id="botStatusDot" class="status-dot active"></span>
-              <h2 class="panel-title">SCALPING BOT</h2>
+          <div id="tradeLogList" class="signal-feed-list">
+            <div class="feed-empty">
+              No signals yet. Click <strong>Scan Market</strong> or enable Auto-Signal to catch setups.
             </div>
-            <button
-              type="button"
-              id="botMasterBtn"
-              class="bot-switch active"
-              aria-pressed="true"
-            >
-              <span class="switch-track"><span class="switch-thumb"></span></span>
-              <span id="botMasterLabel" class="switch-label">BOT ACTIVE</span>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT ACTION SIDEBAR: BOT + ACTIVE SETUP + TABBED RISK/STATS -->
+      <aside class="action-column">
+        <!-- 1. Bot & Active Signal Hero Card -->
+        <section class="glass-card bot-hero-card">
+          <div class="bot-top-row">
+            <div class="bot-identity">
+              <span id="botStatusDot" class="bot-dot active"></span>
+              <div>
+                <h2 class="card-title">Scalp Bot</h2>
+                <span class="bot-sub" id="botSubStatus">Auto-scanning live bars</span>
+              </div>
+            </div>
+
+            <button type="button" id="botMasterBtn" class="modern-switch active" aria-pressed="true">
+              <span class="switch-knob"></span>
+              <span id="botMasterLabel" class="switch-text">Active</span>
             </button>
           </div>
 
-          <div class="bot-controls-body">
-            <div class="control-row">
-              <div class="control-info">
-                <span class="control-name">Auto-Signal Mode</span>
-                <span class="control-desc">Emit setups automatically on confluence</span>
-              </div>
-              <label class="toggle-pill">
+          <div class="bot-config-box">
+            <div class="config-row">
+              <span class="config-label">Auto-Emit Signals</span>
+              <label class="ios-toggle">
                 <input type="checkbox" id="autoSignalToggle" checked />
-                <span class="toggle-slider"></span>
+                <span class="ios-slider"></span>
               </label>
             </div>
 
-            <div class="slider-block">
-              <div class="slider-header">
-                <span class="control-name">Min Confidence Threshold</span>
-                <span id="confThresholdValue" class="mono accent-gold">72%</span>
+            <div class="config-slider-row">
+              <div class="slider-top">
+                <span class="config-label">Min Confidence</span>
+                <span id="confThresholdValue" class="mono text-gold">72%</span>
               </div>
-              <input
-                type="range"
-                id="confThresholdSlider"
-                min="65"
-                max="95"
-                step="1"
-                value="72"
-                class="range-slider"
-              />
-              <div class="slider-ticks">
-                <span>65% Fast</span>
-                <span>80% Balanced</span>
-                <span>95% Sniper</span>
-              </div>
+              <input type="range" id="confThresholdSlider" min="65" max="95" step="1" value="72" class="modern-range" />
             </div>
 
-            <div class="bot-actions">
-              <button type="button" id="forceScanBtn" class="btn-primary-gold">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="M21 21l-4.35-4.35" />
-                </svg>
-                <span>Force Scan / Test Signal</span>
-              </button>
+            <button type="button" id="forceScanBtn" class="btn-hero-scan">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="11" cy="11" r="8" />
+                <path d="M21 21l-4.35-4.35" />
+              </svg>
+              <span>Scan Market Now</span>
+            </button>
+          </div>
+
+          <div class="section-divider"></div>
+
+          <!-- Active Signal Showcase -->
+          <div class="signal-showcase-head">
+            <div class="card-head-left">
+              <span class="showcase-label" id="signalCardTitle">Active Setup</span>
+              <span id="selectedSignalHint" class="pill-tag gold hidden">Pinned</span>
             </div>
-          </div>
-        </section>
-
-        <!-- 2. Current Active / Selected Signal Card -->
-        <section class="panel-card active-signal-card" id="activeSignalCard">
-          <div class="panel-header">
-            <div class="panel-title-group">
-              <h2 class="panel-title" id="signalCardTitle">ACTIVE SIGNAL</h2>
-              <span id="selectedSignalHint" class="badge-subtle hidden">PINNED</span>
-            </div>
-            <button type="button" id="jumpLatestBtn" class="btn-link hidden">Latest</button>
+            <button type="button" id="jumpLatestBtn" class="btn-text-link hidden">Back to latest</button>
           </div>
 
-          <div id="activeSignalEmpty" class="signal-empty">
-            <div class="signal-empty-icon">◎</div>
-            <p>Scanning <strong id="emptyScanPair">BTC/USDT</strong> (<span id="emptyScanTf">1m</span>) for high-confluence entry...</p>
+          <div id="activeSignalEmpty" class="setup-empty">
+            <div class="pulse-ring-icon">◎</div>
+            <p>Monitoring <strong id="emptyScanPair">BTC/USDT</strong> · <span id="emptyScanTf">1m</span></p>
           </div>
 
-          <div id="activeSignalContent" class="signal-content hidden">
-            <div class="signal-hero">
-              <div class="signal-dir-wrap">
-                <span id="sigDirectionBadge" class="dir-badge buy">BUY / UP</span>
-                <div class="sig-meta">
-                  <span id="sigPairTf" class="sig-pair-tf">BTC/USDT · 1m</span>
-                  <span id="sigTime" class="sig-time">--:--:--</span>
+          <div id="activeSignalContent" class="setup-card hidden">
+            <div class="setup-header">
+              <div class="setup-dir-group">
+                <span id="sigDirectionBadge" class="side-hero buy">BUY / UP</span>
+                <div>
+                  <div id="sigPairTf" class="setup-pair">BTC/USDT · 1m</div>
+                  <div id="sigTime" class="setup-time mono">--:--:--</div>
                 </div>
               </div>
-              <div class="signal-conf-wrap">
-                <span class="conf-caption">CONFIDENCE</span>
-                <span id="sigConfidence" class="conf-value mono">84%</span>
+              <div class="setup-conf-pill">
+                <span class="conf-mini-lbl">CONF</span>
+                <strong id="sigConfidence" class="mono">84%</strong>
               </div>
             </div>
 
-            <div class="signal-status-row">
-              <span id="sigStatusBadge" class="status-pill open">OPEN</span>
-              <span id="sigRR" class="rr-text mono">R:R 1:1.7 / 1:3.0</span>
+            <div class="setup-meta-bar">
+              <span id="sigStatusBadge" class="status-badge open">OPEN</span>
+              <span id="sigRR" class="rr-chip mono">R:R 1:1.6 / 1:2.8</span>
             </div>
 
-            <div class="price-levels-grid">
-              <div class="level-box entry">
-                <span class="level-label">ENTRY</span>
-                <span id="sigEntry" class="level-val mono">--</span>
+            <div class="levels-matrix">
+              <div class="lvl-tile entry">
+                <span>Entry</span>
+                <strong id="sigEntry" class="mono">--</strong>
               </div>
-              <div class="level-box sl">
-                <span class="level-label">STOP LOSS</span>
-                <span id="sigSL" class="level-val mono">--</span>
+              <div class="lvl-tile sl">
+                <span>Stop Loss</span>
+                <strong id="sigSL" class="mono">--</strong>
               </div>
-              <div class="level-box tp1">
-                <span class="level-label">TP 1</span>
-                <span id="sigTP1" class="level-val mono">--</span>
+              <div class="lvl-tile tp1">
+                <span>Take Profit 1</span>
+                <strong id="sigTP1" class="mono">--</strong>
               </div>
-              <div class="level-box tp2">
-                <span class="level-label">TP 2</span>
-                <span id="sigTP2" class="level-val mono">--</span>
+              <div class="lvl-tile tp2">
+                <span>Take Profit 2</span>
+                <strong id="sigTP2" class="mono">--</strong>
               </div>
             </div>
 
-            <div class="signal-factors" id="sigFactors">
-              <!-- Confluence tags injected here -->
-            </div>
+            <div id="sigFactors" class="factors-wrap"></div>
           </div>
         </section>
 
-        <!-- 3. Quick Risk & Position Calculator -->
-        <section class="panel-card risk-calc-card">
-          <div class="panel-header">
-            <h2 class="panel-title">RISK &amp; POSITION CALCULATOR</h2>
-            <span class="badge-blue" id="calcBasisBadge">LIVE ATR</span>
+        <!-- 2. Tabbed Utility Card (Risk Calculator | Performance) -->
+        <section class="glass-card utility-tabs-card">
+          <div class="utility-tabs" role="tablist">
+            <button type="button" class="util-tab-btn active" data-tab="risk">Position &amp; Risk</button>
+            <button type="button" class="util-tab-btn" data-tab="stats">Performance</button>
           </div>
 
-          <div class="calc-inputs">
-            <div class="input-field">
-              <label for="accountBalanceInput">Balance ($)</label>
-              <input type="number" id="accountBalanceInput" min="10" step="100" value="10000" />
+          <!-- TAB 1: RISK CALCULATOR -->
+          <div id="tabPanelRisk" class="util-panel">
+            <div class="risk-head-row">
+              <span class="muted-label">Sizing Basis</span>
+              <span id="calcBasisBadge" class="pill-tag blue">LIVE ATR</span>
             </div>
-            <div class="input-field">
-              <label for="riskPercentInput">Risk %</label>
-              <input type="number" id="riskPercentInput" min="0.1" max="25" step="0.1" value="1.0" />
+
+            <div class="input-pair-grid">
+              <div class="field-box">
+                <label for="accountBalanceInput">Balance ($)</label>
+                <input type="number" id="accountBalanceInput" min="10" step="100" value="10000" />
+              </div>
+              <div class="field-box">
+                <label for="riskPercentInput">Risk (%)</label>
+                <input type="number" id="riskPercentInput" min="0.1" max="25" step="0.1" value="1.0" />
+              </div>
+            </div>
+
+            <div class="preset-chips">
+              <button type="button" class="preset-btn" data-risk="0.5">0.5%</button>
+              <button type="button" class="preset-btn active" data-risk="1.0">1%</button>
+              <button type="button" class="preset-btn" data-risk="2.0">2%</button>
+              <button type="button" class="preset-btn" data-risk="3.0">3%</button>
+            </div>
+
+            <div class="lot-callout">
+              <span class="callout-label">Recommended Position Size</span>
+              <strong id="calcPositionSize" class="callout-val mono text-gold">--</strong>
+            </div>
+
+            <div class="calc-details-list">
+              <div class="detail-row">
+                <span>Risk Amount</span>
+                <strong id="calcRiskUsd" class="mono text-red">$100.00</strong>
+              </div>
+              <div class="detail-row">
+                <span>Stop Distance</span>
+                <strong id="calcStopDist" class="mono">--</strong>
+              </div>
+              <div class="detail-row">
+                <span>Target Profit (TP1 / TP2)</span>
+                <strong id="calcTargetProfit" class="mono text-green">--</strong>
+              </div>
             </div>
           </div>
 
-          <div class="risk-presets">
-            <button type="button" class="preset-btn" data-risk="0.5">0.5%</button>
-            <button type="button" class="preset-btn active" data-risk="1.0">1%</button>
-            <button type="button" class="preset-btn" data-risk="2.0">2%</button>
-            <button type="button" class="preset-btn" data-risk="3.0">3%</button>
-          </div>
+          <!-- TAB 2: SESSION PERFORMANCE -->
+          <div id="tabPanelStats" class="util-panel hidden">
+            <div class="perf-hero-box">
+              <div>
+                <span class="muted-label">Net Session P&amp;L</span>
+                <strong id="statNetPnl" class="perf-pnl mono">$0.00</strong>
+              </div>
+              <span id="statNetR" class="r-pill mono">0.00R</span>
+            </div>
 
-          <div class="calc-outputs">
-            <div class="calc-out-row">
-              <span>Risk Capital</span>
-              <strong id="calcRiskUsd" class="mono accent-red">$100.00</strong>
+            <div class="winrate-card">
+              <div class="winrate-top">
+                <span>Win Rate</span>
+                <strong id="statWinRate" class="mono text-blue">0.0%</strong>
+              </div>
+              <div class="winrate-track">
+                <div id="statWinRateBar" class="winrate-fill" style="width: 0%"></div>
+              </div>
             </div>
-            <div class="calc-out-row">
-              <span>Stop Distance</span>
-              <strong id="calcStopDist" class="mono">--</strong>
-            </div>
-            <div class="calc-out-row highlight">
-              <span>Position / Lot Size</span>
-              <strong id="calcPositionSize" class="mono accent-gold">--</strong>
-            </div>
-            <div class="calc-out-row">
-              <span>Est. Profit @ TP1 / TP2</span>
-              <strong id="calcTargetProfit" class="mono accent-green">--</strong>
-            </div>
-          </div>
-        </section>
 
-        <!-- 4. Live Session Stats -->
-        <section class="panel-card stats-card">
-          <div class="panel-header">
-            <h2 class="panel-title">LIVE SESSION STATS</h2>
-            <span id="statNetR" class="mono stat-r-badge">0.00R</span>
-          </div>
-
-          <div class="stats-grid">
-            <div class="stat-box">
-              <span class="stat-label">TOTAL SIGNALS</span>
-              <strong id="statTotal" class="stat-val mono">0</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">WINS / LOSSES</span>
-              <strong class="stat-val mono">
-                <span id="statWins" class="accent-green">0</span>
-                <span class="muted">/</span>
-                <span id="statLosses" class="accent-red">0</span>
-              </strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">WIN RATE</span>
-              <strong id="statWinRate" class="stat-val mono accent-blue">0.0%</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">NET P&amp;L</span>
-              <strong id="statNetPnl" class="stat-val mono">$0.00</strong>
+            <div class="perf-mini-grid">
+              <div class="perf-tile">
+                <span>Total Signals</span>
+                <strong id="statTotal" class="mono">0</strong>
+              </div>
+              <div class="perf-tile">
+                <span>Wins / Losses</span>
+                <strong class="mono">
+                  <span id="statWins" class="text-green">0</span>
+                  <span class="muted-slash">/</span>
+                  <span id="statLosses" class="text-red">0</span>
+                </strong>
+              </div>
             </div>
           </div>
         </section>
@@ -455,42 +393,80 @@
   </div>
 
   <!-- CUSTOM SYMBOL MODAL -->
-  <div id="customSymbolModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3 id="customModalTitle">Add / Switch Custom Market Pair</h3>
-        <button type="button" id="closeCustomModalBtn" class="btn-close" aria-label="Close modal">&times;</button>
+  <div id="customSymbolModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
+    <div class="modal-glass">
+      <div class="modal-top">
+        <h3 id="customModalTitle">Switch to Custom Market</h3>
+        <button type="button" id="closeCustomModalBtn" class="modal-close" aria-label="Close">&times;</button>
       </div>
-      <form id="customSymbolForm" class="modal-body">
-        <label for="customSymbolInput" class="modal-label">
-          Enter any Crypto, Forex, Index, or Commodity pair (e.g. <code>XRP/USDT</code>, <code>USD/JPY</code>, <code>NAS100/USD</code>)
-        </label>
-        <input
-          type="text"
-          id="customSymbolInput"
-          class="modal-input"
-          placeholder="e.g. AVAX/USDT or USD/JPY"
-          autocomplete="off"
-          required
-        />
-        <div class="modal-suggestions">
+      <form id="customSymbolForm" class="modal-form">
+        <p class="modal-desc">Enter any Crypto, Forex, or Index pair (e.g. <code>XRP/USDT</code>, <code>USD/JPY</code>, <code>US30/USD</code>)</p>
+        <input type="text" id="customSymbolInput" class="modern-input" placeholder="e.g. AVAX/USDT or USD/JPY" autocomplete="off" required />
+        <div class="sugg-row">
           <button type="button" class="sugg-chip" data-sym="XRP/USDT">XRP/USDT</button>
           <button type="button" class="sugg-chip" data-sym="DOGE/USDT">DOGE/USDT</button>
           <button type="button" class="sugg-chip" data-sym="USD/JPY">USD/JPY</button>
-          <button type="button" class="sugg-chip" data-sym="US30/USD">US30/USD</button>
+          <button type="button" class="sugg-chip" data-sym="AUD/USD">AUD/USD</button>
         </div>
-        <div class="modal-footer">
-          <button type="button" id="cancelCustomModalBtn" class="btn-ghost">Cancel</button>
-          <button type="submit" class="btn-primary-gold">Load Market</button>
+        <div class="modal-actions">
+          <button type="button" id="cancelCustomModalBtn" class="btn-ghost-modern">Cancel</button>
+          <button type="submit" class="btn-primary-modern">Load Market</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- TOAST CONTAINER -->
-  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  <!-- SUPABASE AUTH MODAL -->
+  <div id="authModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-glass">
+      <div class="modal-top">
+        <h3 id="authModalTitle">Account &amp; Cloud Sync</h3>
+        <button type="button" id="closeAuthModalBtn" class="modal-close" aria-label="Close">&times;</button>
+      </div>
 
-  <!-- Application Scripts (ordered for both HTTP & standalone file:// compatibility) -->
+      <!-- Signed-in view -->
+      <div id="authSignedInView" class="modal-form hidden">
+        <div class="signed-in-card">
+          <span class="pill-tag blue">SIGNED IN</span>
+          <strong id="authUserEmail" class="signed-email">--</strong>
+          <p class="modal-desc">Your scalping signals, risk profile, and bot preferences are privately synced to Supabase.</p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="authSignOutBtn" class="btn-danger-modern">Sign Out</button>
+          <button type="button" id="authDoneBtn" class="btn-primary-modern">Done</button>
+        </div>
+      </div>
+
+      <!-- Sign in / Sign up form -->
+      <form id="authForm" class="modal-form">
+        <div class="auth-tabs" id="authModeTabs">
+          <button type="button" class="auth-tab active" data-mode="signin">Sign In</button>
+          <button type="button" class="auth-tab" data-mode="signup">Create Account</button>
+        </div>
+
+        <div class="field-box">
+          <label for="authEmailInput">Email</label>
+          <input type="email" id="authEmailInput" class="modern-input lowercase" placeholder="trader@example.com" required />
+        </div>
+
+        <div class="field-box">
+          <label for="authPasswordInput">Password (min 6 chars)</label>
+          <input type="password" id="authPasswordInput" class="modern-input lowercase" minlength="6" placeholder="••••••••" required />
+        </div>
+
+        <div id="authFeedbackBox" class="auth-feedback hidden"></div>
+
+        <div class="modal-actions">
+          <button type="button" id="cancelAuthModalBtn" class="btn-ghost-modern">Continue as Guest</button>
+          <button type="submit" id="authSubmitBtn" class="btn-primary-modern">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOASTS -->
+  <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
+
   <script defer src="js/config.js"></script>
   <script defer src="js/sound.js"></script>
   <script defer src="js/supabaseSync.js"></script>

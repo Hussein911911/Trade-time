@@ -1,8 +1,9 @@
 /**
  * dataFeed.js
- * Unified Market Data Feed with Binance REST + WebSocket live streaming
- * and an automatic realistic tick & candle simulator fallback for Forex, Gold,
- * custom symbols, or offline environments.
+ * Multi-source Market Data Feed:
+ * 1. Binance REST + WebSocket (Crypto & XAU/USD via PAXGUSDT 1:1 spot gold proxy)
+ * 2. Cloudflare Pages Function /api/market (Live Forex & Gold via Yahoo/TwelveData)
+ * 3. Realistic tick & candle simulator fallback for offline/local environments
  */
 (function (global) {
   'use strict';
@@ -13,19 +14,19 @@
     constructor() {
       this.ws = null;
       this.simTimer = null;
+      this.fxPollTimer = null;
       this.sessionId = 0;
       this.candles = [];
       this.pairConfig = null;
       this.tfConfig = null;
-      this.mode = 'SIMULATED'; // 'LIVE' | 'SIMULATED'
+      this.mode = 'SIMULATED';
+      this.sourceLabel = 'SIMULATED';
       this.callbacks = {
         onHistory: null,
         onUpdate: null,
         onStatus: null,
       };
-      // Preserve last observed price per pair across timeframe switches
       this.lastPriceCache = {};
-      // Simulator internal state
       this._drift = 0;
       this._regimeBars = 0;
     }
@@ -45,14 +46,16 @@
           this.ws.onerror = null;
           this.ws.onclose = null;
           this.ws.close();
-        } catch (e) {
-          // ignore
-        }
+        } catch (e) {}
         this.ws = null;
       }
       if (this.simTimer) {
         clearInterval(this.simTimer);
         this.simTimer = null;
+      }
+      if (this.fxPollTimer) {
+        clearInterval(this.fxPollTimer);
+        this.fxPollTimer = null;
       }
     }
 
@@ -62,14 +65,99 @@
       this.pairConfig = pairConfig;
       this.tfConfig = tfConfig;
 
-      if (pairConfig.binanceSymbol) {
-        const loadedLive = await this._tryBinance(pairConfig, tfConfig, mySession);
+      // 1. Try Cloudflare Pages Function (/api/market) first for pure Forex pairs (e.g. GBP/USD)
+      if (pairConfig.fxEndpoint && !pairConfig.binanceSymbol) {
+        const fxOk = await this._tryFxEndpoint(pairConfig, tfConfig, mySession);
         if (mySession !== this.sessionId) return;
-        if (loadedLive) return;
+        if (fxOk) return;
       }
 
-      // Fallback or non-Binance asset (XAU/USD, EUR/USD, GBP/USD, custom)
+      // 2. Try Binance REST + WebSocket (BTC, ETH, SOL, XAU via PAXGUSDT, EUR via EURUSDT)
+      if (pairConfig.binanceSymbol) {
+        const binanceOk = await this._tryBinance(pairConfig, tfConfig, mySession);
+        if (mySession !== this.sessionId) return;
+        if (binanceOk) return;
+      }
+
+      // 3. If Binance failed on an FX/Gold pair, try /api/market as backup
+      if (pairConfig.fxEndpoint) {
+        const fxOk = await this._tryFxEndpoint(pairConfig, tfConfig, mySession);
+        if (mySession !== this.sessionId) return;
+        if (fxOk) return;
+      }
+
+      // 4. Seamless Simulator Fallback
       this._startSimulated(pairConfig, tfConfig, mySession);
+    }
+
+    async _tryFxEndpoint(pairConfig, tfConfig, mySession) {
+      const url = `/api/market?symbol=${encodeURIComponent(pairConfig.symbol)}&interval=${encodeURIComponent(tfConfig.key)}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
+
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeout);
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (mySession !== this.sessionId) return true;
+        if (!data?.ok || !Array.isArray(data.candles) || data.candles.length < 20) return false;
+
+        this.candles = data.candles.map((c) => ({
+          time: Number(c.time),
+          open: this._round(c.open, pairConfig.decimals),
+          high: this._round(c.high, pairConfig.decimals),
+          low: this._round(c.low, pairConfig.decimals),
+          close: this._round(c.close, pairConfig.decimals),
+          volume: Number(c.volume || 100),
+        }));
+
+        const last = this.candles[this.candles.length - 1];
+        this.lastPriceCache[pairConfig.symbol] = last.close;
+
+        this.mode = 'LIVE';
+        this.sourceLabel = data.source === 'TWELVEDATA' ? 'LIVE FX (TD)' : 'LIVE FX';
+        this.callbacks.onStatus?.(this.mode, this.sourceLabel);
+        this.callbacks.onHistory?.(this.candles.slice());
+
+        // Poll /api/market every 8 seconds for fresh live quotes
+        this.fxPollTimer = setInterval(async () => {
+          if (mySession !== this.sessionId) return;
+          try {
+            const pollRes = await fetch(url);
+            if (!pollRes.ok) return;
+            const pollData = await pollRes.json();
+            if (!pollData?.ok || !Array.isArray(pollData.candles) || !pollData.candles.length) return;
+            if (mySession !== this.sessionId) return;
+
+            const latest = pollData.candles[pollData.candles.length - 1];
+            const candle = {
+              time: Number(latest.time),
+              open: this._round(latest.open, pairConfig.decimals),
+              high: this._round(latest.high, pairConfig.decimals),
+              low: this._round(latest.low, pairConfig.decimals),
+              close: this._round(latest.close, pairConfig.decimals),
+              volume: Number(latest.volume || 100),
+            };
+            const lastIdx = this.candles.length - 1;
+            let isNewBar = false;
+            if (lastIdx >= 0 && this.candles[lastIdx].time === candle.time) {
+              this.candles[lastIdx] = candle;
+            } else if (lastIdx < 0 || candle.time > this.candles[lastIdx].time) {
+              this.candles.push(candle);
+              if (this.candles.length > 350) this.candles.shift();
+              isNewBar = true;
+            }
+            this.lastPriceCache[pairConfig.symbol] = candle.close;
+            this.callbacks.onUpdate?.(candle, isNewBar, this.candles);
+          } catch (e) {}
+        }, 8000);
+
+        return true;
+      } catch (err) {
+        clearTimeout(timeout);
+        return false;
+      }
     }
 
     async _tryBinance(pairConfig, tfConfig, mySession) {
@@ -101,10 +189,10 @@
         this.lastPriceCache[pairConfig.symbol] = last.close;
 
         this.mode = 'LIVE';
-        this.callbacks.onStatus?.('LIVE');
+        this.sourceLabel = sym === 'PAXGUSDT' ? 'LIVE GOLD' : 'LIVE STREAM';
+        this.callbacks.onStatus?.(this.mode, this.sourceLabel);
         this.callbacks.onHistory?.(this.candles.slice());
 
-        // Open WebSocket stream
         const wsUrl = `wss://stream.binance.com:9443/ws/${sym.toLowerCase()}@kline_${interval}`;
         const ws = new WebSocket(wsUrl);
         this.ws = ws;
@@ -112,7 +200,6 @@
         let gotWsMessage = false;
         const wsWatchdog = setTimeout(() => {
           if (!gotWsMessage && mySession === this.sessionId) {
-            // Keep REST history, fallback to live simulated continuation if WS blocked
             try { ws.close(); } catch (e) {}
             this._continueSimulatedFromHistory(pairConfig, tfConfig, mySession);
           }
@@ -149,9 +236,7 @@
 
             this.lastPriceCache[pairConfig.symbol] = candle.close;
             this.callbacks.onUpdate?.(candle, isNewBar, this.candles);
-          } catch (err) {
-            // ignore malformed frame
-          }
+          } catch (err) {}
         };
 
         ws.onerror = () => {
@@ -182,7 +267,8 @@
       this.lastPriceCache[pairConfig.symbol] = last.close;
 
       this.mode = 'SIMULATED';
-      this.callbacks.onStatus?.('SIMULATED');
+      this.sourceLabel = 'SIMULATED';
+      this.callbacks.onStatus?.('SIMULATED', 'SIMULATED');
       this.callbacks.onHistory?.(this.candles.slice());
       this._startSimTicker(pairConfig, tfConfig, mySession);
     }
@@ -194,7 +280,8 @@
         this.ws = null;
       }
       this.mode = 'SIMULATED';
-      this.callbacks.onStatus?.('SIMULATED');
+      this.sourceLabel = 'SIMULATED';
+      this.callbacks.onStatus?.('SIMULATED', 'SIMULATED');
       if (!this.simTimer) {
         this._startSimTicker(pairConfig, tfConfig, mySession);
       }
@@ -206,12 +293,10 @@
       const currentBucket = Math.floor(nowSec / tfSec) * tfSec;
       const startBucket = currentBucket - (count - 1) * tfSec;
 
-      // Scale per-bar volatility with sqrt(timeframe in minutes)
       const tfMinutes = tfSec / 60;
       const barSigma = pairConfig.baseVol * Math.sqrt(tfMinutes);
       const anchor = this.lastPriceCache[pairConfig.symbol] || pairConfig.basePrice;
 
-      // Walk backward/forward to end near anchor
       const rawCloses = [anchor];
       let drift = 0;
       for (let i = 1; i < count; i++) {
@@ -224,7 +309,6 @@
         rawCloses.push(next);
       }
 
-      // Shift series gently so last candle ends near anchor
       const endVal = rawCloses[rawCloses.length - 1];
       const scale = anchor / endVal;
 
@@ -282,7 +366,6 @@
         let current = this.candles[lastIdx];
         let isNewBar = false;
 
-        // Regime shifts periodically to create clean trends & pullbacks for scalping
         this._regimeBars++;
         if (this._regimeBars > 14 + Math.floor(Math.random() * 16)) {
           this._regimeBars = 0;
@@ -295,7 +378,6 @@
         const nextPrice = this._round(rawNext, pairConfig.decimals);
 
         if (bucket > current.time) {
-          // Open new candle
           const newCandle = {
             time: bucket,
             open: current.close,

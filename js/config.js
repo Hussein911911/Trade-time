@@ -11,7 +11,9 @@
   const DEFAULT_PAIRS = [
     {
       symbol: 'BTC/USDT',
+      shortName: 'BTC',
       binanceSymbol: 'BTCUSDT',
+      fxEndpoint: false,
       assetClass: 'CRYPTO',
       decimals: 2,
       basePrice: 96250.0,
@@ -21,7 +23,9 @@
     },
     {
       symbol: 'ETH/USDT',
+      shortName: 'ETH',
       binanceSymbol: 'ETHUSDT',
+      fxEndpoint: false,
       assetClass: 'CRYPTO',
       decimals: 2,
       basePrice: 3420.0,
@@ -31,7 +35,9 @@
     },
     {
       symbol: 'SOL/USDT',
+      shortName: 'SOL',
       binanceSymbol: 'SOLUSDT',
+      fxEndpoint: false,
       assetClass: 'CRYPTO',
       decimals: 2,
       basePrice: 232.5,
@@ -41,27 +47,33 @@
     },
     {
       symbol: 'XAU/USD',
-      binanceSymbol: null,
+      shortName: 'GOLD',
+      binanceSymbol: 'PAXGUSDT', // PAX Gold 1:1 spot gold proxy live 24/7
+      fxEndpoint: true,
       assetClass: 'GOLD',
       decimals: 2,
       basePrice: 2648.5,
       baseVol: 0.00075,
       unitLabel: 'oz',
-      contractSize: 100, // 1.00 standard lot = 100 oz
+      contractSize: 100,
     },
     {
       symbol: 'EUR/USD',
-      binanceSymbol: null,
+      shortName: 'EUR',
+      binanceSymbol: 'EURUSDT',
+      fxEndpoint: true,
       assetClass: 'FOREX',
       decimals: 5,
       basePrice: 1.0842,
       baseVol: 0.00032,
       unitLabel: 'Lots',
-      contractSize: 100000, // 1.00 standard lot = 100,000 units
+      contractSize: 100000,
     },
     {
       symbol: 'GBP/USD',
+      shortName: 'GBP',
       binanceSymbol: null,
+      fxEndpoint: true,
       assetClass: 'FOREX',
       decimals: 5,
       basePrice: 1.2684,
@@ -119,9 +131,6 @@
     },
   };
 
-  /**
-   * Resolve a built-in or user-supplied custom symbol into a structured pair config.
-   */
   function resolvePairConfig(rawSymbol, customList) {
     const clean = String(rawSymbol || 'BTC/USDT')
       .trim()
@@ -132,7 +141,6 @@
     const existing = allKnown.find((p) => p.symbol === clean);
     if (existing) return existing;
 
-    // Infer properties for custom symbols
     const normalized = clean.includes('/') ? clean : `${clean}/USDT`;
     const [base, quote] = normalized.split('/');
     const isUsdt = quote === 'USDT' || quote === 'USDC' || quote === 'FDUSD';
@@ -166,7 +174,6 @@
       contractSize = 1;
     } else if (isUsdt) {
       assetClass = 'CRYPTO';
-      // Heuristic price for popular tickers
       if (base === 'XRP') { basePrice = 1.45; decimals = 4; }
       else if (base === 'DOGE') { basePrice = 0.385; decimals = 5; }
       else if (base === 'AVAX') { basePrice = 41.2; decimals = 2; }
@@ -178,7 +185,9 @@
 
     return {
       symbol: normalized,
+      shortName: base || normalized,
       binanceSymbol: isUsdt ? `${base}${quote}` : null,
+      fxEndpoint: isForex,
       assetClass,
       decimals,
       basePrice,
