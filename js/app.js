@@ -1,0 +1,1081 @@
+/**
+ * app.js
+ * Main controller for TRADE-TIME Scalping Terminal.
+ * Coordinates state, localStorage persistence, market feed, chart overlays,
+ * bot automation, risk calculator, and trade log UI.
+ */
+(function (global) {
+  'use strict';
+
+  const { Config, Sound, SupabaseSync, Indicators, SignalEngine, DataFeed, ChartManager } =
+    global.TradeTime;
+
+  const state = {
+    pairSymbol: 'BTC/USDT',
+    timeframe: '1m',
+    customPairs: [],
+    botActive: true,
+    autoSignal: true,
+    minConfidence: 72,
+    soundEnabled: true,
+    balance: 10000,
+    riskPercent: 1.0,
+    signals: [], // newest first
+    selectedSignalId: null,
+    logFilter: 'ALL', // ALL | OPEN | CLOSED
+    lastAutoEmitByKey: {},
+    candles: [],
+    lastPrice: null,
+    lastEval: null,
+  };
+
+  // Cached DOM references
+  const dom = {};
+
+  function cacheDom() {
+    const ids = [
+      'pairPills',
+      'pairSelectMobile',
+      'customPairBtn',
+      'timeframeSelector',
+      'dbStatusBadge',
+      'dbStatusText',
+      'feedStatusBadge',
+      'feedStatusText',
+      'soundToggleBtn',
+      'soundIconOn',
+      'soundIconOff',
+      'tickerSymbol',
+      'tickerAssetTag',
+      'tickerTfTag',
+      'livePrice',
+      'priceChangePct',
+      'metricHigh',
+      'metricLow',
+      'metricAtr',
+      'metricRsi',
+      'candleCountdown',
+      'hudO',
+      'hudH',
+      'hudL',
+      'hudC',
+      'hudV',
+      'hudEma9',
+      'hudEma21',
+      'toggleEmaBtn',
+      'toggleVolBtn',
+      'toggleLinesBtn',
+      'fitChartBtn',
+      'chartContainer',
+      'fallbackChartCanvas',
+      'chartLoadingOverlay',
+      'scannerRegimeBadge',
+      'scannerSummary',
+      'scannerMeterFill',
+      'scannerScoreText',
+      'logCountBadge',
+      'logFilterPills',
+      'clearHistoryBtn',
+      'tradeLogBody',
+      'botStatusDot',
+      'botMasterBtn',
+      'botMasterLabel',
+      'autoSignalToggle',
+      'confThresholdValue',
+      'confThresholdSlider',
+      'forceScanBtn',
+      'signalCardTitle',
+      'selectedSignalHint',
+      'jumpLatestBtn',
+      'activeSignalEmpty',
+      'activeSignalContent',
+      'emptyScanPair',
+      'emptyScanTf',
+      'sigDirectionBadge',
+      'sigPairTf',
+      'sigTime',
+      'sigConfidence',
+      'sigStatusBadge',
+      'sigRR',
+      'sigEntry',
+      'sigSL',
+      'sigTP1',
+      'sigTP2',
+      'sigFactors',
+      'calcBasisBadge',
+      'accountBalanceInput',
+      'riskPercentInput',
+      'calcRiskUsd',
+      'calcStopDist',
+      'calcPositionSize',
+      'calcTargetProfit',
+      'statNetR',
+      'statTotal',
+      'statWins',
+      'statLosses',
+      'statWinRate',
+      'statNetPnl',
+      'customSymbolModal',
+      'closeCustomModalBtn',
+      'cancelCustomModalBtn',
+      'customSymbolForm',
+      'customSymbolInput',
+      'toastContainer',
+    ];
+    ids.forEach((id) => {
+      dom[id] = document.getElementById(id);
+    });
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(Config.STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved.pairSymbol) state.pairSymbol = saved.pairSymbol;
+      if (saved.timeframe && Config.TIMEFRAMES[saved.timeframe]) state.timeframe = saved.timeframe;
+      if (Array.isArray(saved.customPairs)) state.customPairs = saved.customPairs;
+      if (typeof saved.botActive === 'boolean') state.botActive = saved.botActive;
+      if (typeof saved.autoSignal === 'boolean') state.autoSignal = saved.autoSignal;
+      if (typeof saved.minConfidence === 'number') state.minConfidence = saved.minConfidence;
+      if (typeof saved.soundEnabled === 'boolean') state.soundEnabled = saved.soundEnabled;
+      if (typeof saved.balance === 'number' && saved.balance > 0) state.balance = saved.balance;
+      if (typeof saved.riskPercent === 'number' && saved.riskPercent > 0) state.riskPercent = saved.riskPercent;
+      if (Array.isArray(saved.signals)) state.signals = saved.signals;
+    } catch (e) {
+      // ignore corrupt storage
+    }
+  }
+
+  function saveState() {
+    try {
+      const payload = {
+        pairSymbol: state.pairSymbol,
+        timeframe: state.timeframe,
+        customPairs: state.customPairs,
+        botActive: state.botActive,
+        autoSignal: state.autoSignal,
+        minConfidence: state.minConfidence,
+        soundEnabled: state.soundEnabled,
+        balance: state.balance,
+        riskPercent: state.riskPercent,
+        signals: state.signals.slice(0, 120),
+      };
+      localStorage.setItem(Config.STORAGE_KEY, JSON.stringify(payload));
+    } catch (e) {
+      // ignore quota errors
+    }
+    SupabaseSync?.saveSettings(state);
+  }
+
+  function renderDbStatus(status) {
+    if (!dom.dbStatusBadge || !dom.dbStatusText) return;
+    if (status === 'SYNCED') {
+      dom.dbStatusBadge.className = 'db-badge synced';
+      dom.dbStatusText.textContent = 'DB SYNCED';
+    } else if (status === 'LOCAL') {
+      dom.dbStatusBadge.className = 'db-badge local';
+      dom.dbStatusText.textContent = 'LOCAL CACHE';
+    } else {
+      dom.dbStatusBadge.className = 'db-badge connecting';
+      dom.dbStatusText.textContent = 'DB SYNC...';
+    }
+  }
+
+  function getActivePairConfig() {
+    return Config.resolvePairConfig(state.pairSymbol, state.customPairs);
+  }
+
+  function getActiveTfConfig() {
+    return Config.TIMEFRAMES[state.timeframe] || Config.TIMEFRAMES['1m'];
+  }
+
+  function renderPairControls() {
+    const allPairs = Config.DEFAULT_PAIRS.concat(state.customPairs);
+
+    // Desktop pills
+    dom.pairPills.innerHTML = '';
+    allPairs.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `pair-pill${p.symbol === state.pairSymbol ? ' active' : ''}`;
+      btn.textContent = p.symbol;
+      btn.dataset.symbol = p.symbol;
+      btn.addEventListener('click', () => selectPair(p.symbol));
+      dom.pairPills.appendChild(btn);
+    });
+
+    // Mobile dropdown
+    dom.pairSelectMobile.innerHTML = '';
+    allPairs.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.symbol;
+      opt.textContent = p.symbol;
+      if (p.symbol === state.pairSymbol) opt.selected = true;
+      dom.pairSelectMobile.appendChild(opt);
+    });
+  }
+
+  function renderTimeframeControls() {
+    const buttons = dom.timeframeSelector.querySelectorAll('.tf-btn');
+    buttons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tf === state.timeframe);
+    });
+  }
+
+  function renderBotControls() {
+    dom.botMasterBtn.classList.toggle('active', state.botActive);
+    dom.botMasterBtn.setAttribute('aria-pressed', String(state.botActive));
+    dom.botMasterLabel.textContent = state.botActive ? 'BOT ACTIVE' : 'PAUSED';
+    dom.botStatusDot.classList.toggle('active', state.botActive);
+
+    dom.autoSignalToggle.checked = state.autoSignal;
+    dom.confThresholdSlider.value = String(state.minConfidence);
+    dom.confThresholdValue.textContent = `${state.minConfidence}%`;
+
+    Sound.setEnabled(state.soundEnabled);
+    dom.soundToggleBtn.classList.toggle('active', state.soundEnabled);
+    dom.soundToggleBtn.setAttribute('aria-pressed', String(state.soundEnabled));
+    dom.soundIconOn.classList.toggle('hidden', !state.soundEnabled);
+    dom.soundIconOff.classList.toggle('hidden', state.soundEnabled);
+  }
+
+  function renderRiskInputs() {
+    dom.accountBalanceInput.value = String(state.balance);
+    dom.riskPercentInput.value = String(state.riskPercent);
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', parseFloat(btn.dataset.risk) === state.riskPercent);
+    });
+  }
+
+  async function selectPair(symbol) {
+    const resolved = Config.resolvePairConfig(symbol, state.customPairs);
+    if (
+      resolved.isCustom &&
+      !state.customPairs.some((p) => p.symbol === resolved.symbol) &&
+      !Config.DEFAULT_PAIRS.some((p) => p.symbol === resolved.symbol)
+    ) {
+      state.customPairs.push(resolved);
+    }
+
+    if (state.pairSymbol === resolved.symbol && state.candles.length) return;
+    state.pairSymbol = resolved.symbol;
+    state.lastPrice = null;
+    saveState();
+
+    renderPairControls();
+    await loadMarketFeed();
+  }
+
+  async function selectTimeframe(tf) {
+    if (!Config.TIMEFRAMES[tf] || state.timeframe === tf) return;
+    state.timeframe = tf;
+    saveState();
+    renderTimeframeControls();
+    await loadMarketFeed();
+  }
+
+  async function loadMarketFeed() {
+    const pairCfg = getActivePairConfig();
+    const tfCfg = getActiveTfConfig();
+
+    dom.tickerSymbol.textContent = pairCfg.symbol;
+    dom.tickerAssetTag.textContent = pairCfg.assetClass;
+    dom.tickerTfTag.textContent = tfCfg.key;
+    dom.emptyScanPair.textContent = pairCfg.symbol;
+    dom.emptyScanTf.textContent = tfCfg.key;
+
+    dom.chartLoadingOverlay.classList.remove('hidden');
+    await DataFeed.connect(pairCfg, tfCfg);
+  }
+
+  function onFeedStatus(mode) {
+    if (mode === 'LIVE') {
+      dom.feedStatusBadge.classList.remove('simulated');
+      dom.feedStatusBadge.classList.add('live');
+      dom.feedStatusText.textContent = 'LIVE STREAM';
+    } else {
+      dom.feedStatusBadge.classList.remove('live');
+      dom.feedStatusBadge.classList.add('simulated');
+      dom.feedStatusText.textContent = 'SIMULATED FEED';
+    }
+  }
+
+  function onHistoryLoaded(candles) {
+    dom.chartLoadingOverlay.classList.add('hidden');
+    state.candles = candles;
+    const pairCfg = getActivePairConfig();
+    const tfCfg = getActiveTfConfig();
+
+    ChartManager.setData(candles, pairCfg, tfCfg);
+    ChartManager.setSignals(state.signals);
+
+    if (candles.length) {
+      const last = candles[candles.length - 1];
+      state.lastPrice = last.close;
+      updateTelemetryAndHud(candles, last);
+    }
+
+    // Highlight pinned or latest signal for this pair
+    const sigToShow = getDisplaySignal();
+    ChartManager.highlightSignal(sigToShow, false);
+    renderActiveSignalCard();
+    updateRiskCalculator();
+
+    // Run confluence evaluation right away
+    runEvaluation(false);
+  }
+
+  function onMarketUpdate(candle, isNewBar, allCandles) {
+    state.candles = allCandles;
+    ChartManager.updateLastCandle(candle, isNewBar, allCandles);
+    updateTelemetryAndHud(allCandles, candle);
+
+    // 1. Evaluate open signal outcomes against live tick/candle
+    const transitions = SignalEngine.evaluateOutcomes(
+      state.signals,
+      state.pairSymbol,
+      candle.high,
+      candle.low,
+      candle.close,
+      Date.now()
+    );
+
+    if (transitions.length > 0) {
+      transitions.forEach(({ signal, newStatus }) => {
+        SupabaseSync?.upsertSignal(signal);
+        Sound.playOutcome(newStatus);
+        const type =
+          newStatus === 'TP2 HIT' ? 'gold' : newStatus === 'TP1 HIT' ? 'buy' : 'sell';
+        showToast(
+          `${signal.pair} ${newStatus}`,
+          `${signal.side} (${signal.timeframe}) ${newStatus === 'SL HIT' ? 'stopped out' : 'target reached'} · ${formatR(signal.resultR)}`,
+          type
+        );
+      });
+      saveState();
+      renderTradeLog();
+      renderSessionStats();
+      renderActiveSignalCard();
+      ChartManager.renderMarkers();
+      ChartManager.renderPriceLines();
+    }
+
+    // 2. Run Confluence Scanner & Auto-Signal Bot
+    runEvaluation(false);
+  }
+
+  function updateTelemetryAndHud(candles, latestCandle) {
+    const pairCfg = getActivePairConfig();
+    const dec = pairCfg.decimals;
+
+    // Price flash
+    const prevPrice = state.lastPrice;
+    const currPrice = latestCandle.close;
+    dom.livePrice.textContent = Config.formatPrice(currPrice, dec);
+
+    dom.livePrice.classList.remove('tick-up', 'tick-down');
+    if (prevPrice != null && currPrice !== prevPrice) {
+      dom.livePrice.classList.add(currPrice > prevPrice ? 'tick-up' : 'tick-down');
+    }
+    state.lastPrice = currPrice;
+
+    // Session stats across loaded bars
+    let sesHigh = -Infinity;
+    let sesLow = Infinity;
+    for (const c of candles) {
+      if (c.high > sesHigh) sesHigh = c.high;
+      if (c.low < sesLow) sesLow = c.low;
+    }
+    const firstOpen = candles[0]?.open || currPrice;
+    const chgPct = ((currPrice - firstOpen) / Math.max(firstOpen, 1e-9)) * 100;
+
+    dom.priceChangePct.textContent = `${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%`;
+    dom.priceChangePct.className = `price-change ${chgPct > 0.005 ? 'up' : chgPct < -0.005 ? 'down' : 'neutral'}`;
+
+    dom.metricHigh.textContent = Config.formatPrice(sesHigh, dec);
+    dom.metricLow.textContent = Config.formatPrice(sesLow, dec);
+
+    const bundle = Indicators.computeIndicatorBundle(candles);
+    if (bundle) {
+      const atr = bundle.latest.atr;
+      const rsi = bundle.latest.rsi;
+      dom.metricAtr.textContent = atr != null ? Config.formatPrice(atr, dec) : '--';
+      if (rsi != null) {
+        dom.metricRsi.textContent = rsi.toFixed(1);
+        dom.metricRsi.className = `metric-val mono ${
+          rsi >= 68 ? 'accent-red' : rsi <= 32 ? 'accent-green' : ''
+        }`;
+      }
+      updateHudValues(latestCandle, bundle.latest.ema9, bundle.latest.ema21);
+    } else {
+      updateHudValues(latestCandle, null, null);
+    }
+
+    updateRiskCalculator();
+  }
+
+  function updateHudValues(candle, ema9, ema21) {
+    if (!candle) return;
+    const dec = getActivePairConfig().decimals;
+    dom.hudO.textContent = Config.formatPrice(candle.open, dec);
+    dom.hudH.textContent = Config.formatPrice(candle.high, dec);
+    dom.hudL.textContent = Config.formatPrice(candle.low, dec);
+    dom.hudC.textContent = Config.formatPrice(candle.close, dec);
+    dom.hudV.textContent = candle.volume != null ? Number(candle.volume).toFixed(1) : '--';
+    dom.hudEma9.textContent = ema9 != null ? Config.formatPrice(ema9, dec) : '--';
+    dom.hudEma21.textContent = ema21 != null ? Config.formatPrice(ema21, dec) : '--';
+  }
+
+  function runEvaluation(force = false) {
+    const pairCfg = getActivePairConfig();
+    const tfCfg = getActiveTfConfig();
+
+    const result = SignalEngine.evaluate(state.candles, pairCfg, tfCfg, {
+      minConfidence: state.minConfidence,
+      force,
+    });
+    state.lastEval = result;
+
+    // Update Scanner Bar
+    if (!result.ready) {
+      dom.scannerRegimeBadge.textContent = 'WARMUP';
+      dom.scannerRegimeBadge.className = 'regime-badge neutral';
+      dom.scannerSummary.textContent = result.summary;
+      dom.scannerMeterFill.style.width = '0%';
+      dom.scannerScoreText.textContent = '--%';
+      return null;
+    }
+
+    dom.scannerRegimeBadge.textContent = result.regime;
+    dom.scannerRegimeBadge.className = `regime-badge ${
+      result.regime === 'BULL' ? 'bull' : result.regime === 'BEAR' ? 'bear' : 'neutral'
+    }`;
+    dom.scannerSummary.textContent = result.summary;
+    dom.scannerMeterFill.style.width = `${result.confidence}%`;
+    dom.scannerScoreText.textContent = `${result.confidence}%`;
+
+    // Determine whether to emit a new signal
+    if (force && result.signal) {
+      emitSignal(result.signal);
+      return result.signal;
+    }
+
+    if (state.botActive && state.autoSignal && result.shouldEmit && result.signal) {
+      const key = `${pairCfg.symbol}::${tfCfg.key}`;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const lastEmit = state.lastAutoEmitByKey[key] || 0;
+      const hasOpenOnPairTf = state.signals.some(
+        (s) => s.pair === pairCfg.symbol && s.timeframe === tfCfg.key && !s.finalized
+      );
+
+      if (!hasOpenOnPairTf && nowSec - lastEmit >= tfCfg.cooldownSec) {
+        state.lastAutoEmitByKey[key] = nowSec;
+        emitSignal(result.signal);
+        return result.signal;
+      }
+    }
+
+    return null;
+  }
+
+  function emitSignal(signal) {
+    // Snapshot current risk amount for realistic dollar P&L accounting
+    const riskUsd = Math.max(1, (state.balance * state.riskPercent) / 100);
+    signal.riskUsd = Number(riskUsd.toFixed(2));
+
+    state.signals.unshift(signal);
+    if (state.signals.length > 150) state.signals.pop();
+
+    // Auto-focus newly emitted signal
+    state.selectedSignalId = signal.id;
+    saveState();
+    SupabaseSync?.upsertSignal(signal);
+
+    Sound.playSignal(signal.side);
+    ChartManager.setSignals(state.signals);
+    ChartManager.highlightSignal(signal, false);
+
+    renderActiveSignalCard();
+    renderTradeLog();
+    renderSessionStats();
+    updateRiskCalculator();
+
+    showToast(
+      `${signal.side} ${signal.pair} (${signal.timeframe})`,
+      `Conf ${signal.confidence}% · Entry ${Config.formatPrice(signal.entry, signal.decimals)} · TP1 ${Config.formatPrice(signal.tp1, signal.decimals)}`,
+      signal.side === 'BUY' ? 'buy' : 'sell'
+    );
+  }
+
+  function getDisplaySignal() {
+    if (state.selectedSignalId) {
+      const pinned = state.signals.find((s) => s.id === state.selectedSignalId);
+      if (pinned) return pinned;
+    }
+    // Otherwise latest signal matching current pair, or overall latest signal
+    return (
+      state.signals.find((s) => s.pair === state.pairSymbol) ||
+      state.signals[0] ||
+      null
+    );
+  }
+
+  function renderActiveSignalCard() {
+    const sig = getDisplaySignal();
+    if (!sig) {
+      dom.activeSignalEmpty.classList.remove('hidden');
+      dom.activeSignalContent.classList.add('hidden');
+      dom.selectedSignalHint.classList.add('hidden');
+      dom.jumpLatestBtn.classList.add('hidden');
+      dom.signalCardTitle.textContent = 'ACTIVE SIGNAL';
+      return;
+    }
+
+    dom.activeSignalEmpty.classList.add('hidden');
+    dom.activeSignalContent.classList.remove('hidden');
+
+    const latestId = state.signals[0]?.id;
+    const isPinnedOlder = Boolean(state.selectedSignalId && state.selectedSignalId !== latestId);
+    dom.selectedSignalHint.classList.toggle('hidden', !isPinnedOlder);
+    dom.jumpLatestBtn.classList.toggle('hidden', !isPinnedOlder);
+    dom.signalCardTitle.textContent = isPinnedOlder ? 'SELECTED SIGNAL' : 'ACTIVE SIGNAL';
+
+    dom.sigDirectionBadge.textContent = sig.side === 'BUY' ? 'BUY / UP' : 'SELL / DOWN';
+    dom.sigDirectionBadge.className = `dir-badge ${sig.side === 'BUY' ? 'buy' : 'sell'}`;
+
+    dom.sigPairTf.textContent = `${sig.pair} · ${sig.timeframe}`;
+    dom.sigTime.textContent = new Date(sig.createdAt).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    dom.sigConfidence.textContent = `${sig.confidence}%`;
+
+    const statusClass =
+      sig.status === 'TP2 HIT'
+        ? 'tp2'
+        : sig.status === 'TP1 HIT'
+          ? 'tp1'
+          : sig.status === 'SL HIT'
+            ? 'sl'
+            : 'open';
+    dom.sigStatusBadge.textContent = sig.status;
+    dom.sigStatusBadge.className = `status-pill ${statusClass}`;
+    dom.sigRR.textContent = `R:R 1:${sig.rr1} / 1:${sig.rr2}`;
+
+    const dec = sig.decimals ?? 2;
+    dom.sigEntry.textContent = Config.formatPrice(sig.entry, dec);
+    dom.sigSL.textContent = Config.formatPrice(sig.sl, dec);
+    dom.sigTP1.textContent = Config.formatPrice(sig.tp1, dec);
+    dom.sigTP2.textContent = Config.formatPrice(sig.tp2, dec);
+
+    dom.sigFactors.innerHTML = '';
+    (sig.factors || []).forEach((f) => {
+      const span = document.createElement('span');
+      span.className = 'factor-chip';
+      span.textContent = f;
+      dom.sigFactors.appendChild(span);
+    });
+  }
+
+  function updateRiskCalculator() {
+    const balance = Math.max(0, parseFloat(dom.accountBalanceInput.value) || state.balance);
+    const riskPct = Math.max(0.05, parseFloat(dom.riskPercentInput.value) || state.riskPercent);
+    const riskUsd = (balance * riskPct) / 100;
+
+    dom.calcRiskUsd.textContent = `$${riskUsd.toFixed(2)}`;
+
+    const pairCfg = getActivePairConfig();
+    const tfCfg = getActiveTfConfig();
+    const sig = getDisplaySignal();
+
+    let entryPrice = state.lastPrice;
+    let slPrice = null;
+    let rr1 = tfCfg.tp1Rr;
+    let rr2 = tfCfg.tp2Rr;
+    let refPair = pairCfg;
+
+    if (sig && sig.pair === pairCfg.symbol) {
+      entryPrice = sig.entry;
+      slPrice = sig.sl;
+      rr1 = sig.rr1;
+      rr2 = sig.rr2;
+      dom.calcBasisBadge.textContent = `${sig.side} SIGNAL`;
+    } else if (state.lastEval && state.lastEval.atr && entryPrice) {
+      const slDist = state.lastEval.atr * tfCfg.atrSlMult;
+      slPrice = entryPrice - slDist;
+      dom.calcBasisBadge.textContent = 'LIVE ATR';
+    } else if (entryPrice) {
+      slPrice = entryPrice * (1 - pairCfg.baseVol * 2);
+      dom.calcBasisBadge.textContent = 'ESTIMATED';
+    }
+
+    if (!entryPrice || !slPrice) {
+      dom.calcStopDist.textContent = '--';
+      dom.calcPositionSize.textContent = '--';
+      dom.calcTargetProfit.textContent = '--';
+      return;
+    }
+
+    const stopDist = Math.abs(entryPrice - slPrice);
+    const stopPct = (stopDist / Math.max(entryPrice, 1e-9)) * 100;
+
+    dom.calcStopDist.textContent = `${Config.formatPrice(stopDist, refPair.decimals)} (${stopPct.toFixed(2)}%)`;
+
+    if (stopDist > 0) {
+      const units = riskUsd / stopDist;
+      if (refPair.assetClass === 'FOREX') {
+        const lots = units / refPair.contractSize;
+        dom.calcPositionSize.textContent = `${lots.toFixed(2)} Lots (${Math.round(units).toLocaleString()} u)`;
+      } else if (refPair.assetClass === 'GOLD') {
+        const lots = units / refPair.contractSize;
+        dom.calcPositionSize.textContent = `${units.toFixed(2)} oz (${lots.toFixed(2)} Lots)`;
+      } else {
+        const unitStr = units >= 100 ? units.toFixed(1) : units >= 1 ? units.toFixed(3) : units.toFixed(4);
+        const notional = units * entryPrice;
+        dom.calcPositionSize.textContent = `${unitStr} ${refPair.unitLabel} ($${Math.round(notional).toLocaleString()})`;
+      }
+    } else {
+      dom.calcPositionSize.textContent = '--';
+    }
+
+    const tp1Usd = riskUsd * rr1;
+    const tp2Usd = riskUsd * rr2;
+    dom.calcTargetProfit.textContent = `+$${tp1Usd.toFixed(0)} / +$${tp2Usd.toFixed(0)}`;
+  }
+
+  function renderSessionStats() {
+    const total = state.signals.length;
+    let wins = 0;
+    let losses = 0;
+    let netR = 0;
+    let netPnlUsd = 0;
+
+    for (const s of state.signals) {
+      if (s.status === 'TP1 HIT' || s.status === 'TP2 HIT') {
+        wins++;
+        netR += s.resultR || 0;
+        netPnlUsd += (s.resultR || 0) * (s.riskUsd || (state.balance * state.riskPercent) / 100);
+      } else if (s.status === 'SL HIT') {
+        losses++;
+        netR += s.resultR || -1;
+        netPnlUsd += (s.resultR || -1) * (s.riskUsd || (state.balance * state.riskPercent) / 100);
+      }
+    }
+
+    const decided = wins + losses;
+    const winRate = decided > 0 ? (wins / decided) * 100 : 0;
+
+    dom.statTotal.textContent = String(total);
+    dom.statWins.textContent = String(wins);
+    dom.statLosses.textContent = String(losses);
+    dom.statWinRate.textContent = `${winRate.toFixed(1)}%`;
+
+    dom.statNetR.textContent = formatR(netR);
+    dom.statNetR.className = `mono stat-r-badge ${netR > 0 ? 'accent-green' : netR < 0 ? 'accent-red' : ''}`;
+
+    const sign = netPnlUsd > 0 ? '+' : netPnlUsd < 0 ? '-' : '';
+    dom.statNetPnl.textContent = `${sign}$${Math.abs(netPnlUsd).toFixed(2)}`;
+    dom.statNetPnl.className = `stat-val mono ${
+      netPnlUsd > 0 ? 'accent-green' : netPnlUsd < 0 ? 'accent-red' : ''
+    }`;
+  }
+
+  function renderTradeLog() {
+    dom.logCountBadge.textContent = String(state.signals.length);
+
+    const filtered = state.signals.filter((s) => {
+      if (state.logFilter === 'OPEN') return !s.finalized;
+      if (state.logFilter === 'CLOSED') return s.finalized;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      dom.tradeLogBody.innerHTML = `
+        <tr class="empty-row">
+          <td colspan="9">
+            ${
+              state.signals.length === 0
+                ? 'No signals emitted yet. Enable Auto-Signal or click <strong>Force Scan</strong> to generate a setup.'
+                : 'No signals match the current filter.'
+            }
+          </td>
+        </tr>`;
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    filtered.forEach((sig) => {
+      const tr = document.createElement('tr');
+      tr.className = `signal-row${sig.id === state.selectedSignalId ? ' selected' : ''}`;
+      tr.dataset.id = sig.id;
+
+      const dec = sig.decimals ?? 2;
+      const timeStr = new Date(sig.createdAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+
+      const statusCls =
+        sig.status === 'TP2 HIT'
+          ? 'tp2'
+          : sig.status === 'TP1 HIT'
+            ? 'tp1'
+            : sig.status === 'SL HIT'
+              ? 'sl'
+              : 'open';
+
+      const pnlUsd = (sig.resultR || 0) * (sig.riskUsd || (state.balance * state.riskPercent) / 100);
+      let resultHtml = '<span class="muted">LIVE</span>';
+      if (sig.status !== 'OPEN') {
+        const cls = sig.resultR >= 0 ? 'accent-green' : 'accent-red';
+        const usdSign = pnlUsd >= 0 ? '+' : '-';
+        resultHtml = `<span class="${cls}">${formatR(sig.resultR)} (${usdSign}$${Math.abs(pnlUsd).toFixed(0)})</span>`;
+      }
+
+      tr.innerHTML = `
+        <td>${timeStr}</td>
+        <td><strong>${escapeHtml(sig.pair)}</strong> <span class="muted">${escapeHtml(sig.timeframe)}</span></td>
+        <td><span class="side-pill ${sig.side === 'BUY' ? 'buy' : 'sell'}">${sig.side}</span></td>
+        <td class="accent-gold">${sig.confidence}%</td>
+        <td>${Config.formatPrice(sig.entry, dec)}</td>
+        <td><span class="accent-green">${Config.formatPrice(sig.tp1, dec)}</span> / <span class="accent-gold">${Config.formatPrice(sig.tp2, dec)}</span></td>
+        <td class="accent-red">${Config.formatPrice(sig.sl, dec)}</td>
+        <td><span class="status-pill ${statusCls}">${sig.status}</span></td>
+        <td class="text-right">${resultHtml}</td>
+      `;
+
+      tr.addEventListener('click', () => onSignalRowClick(sig));
+      frag.appendChild(tr);
+    });
+
+    dom.tradeLogBody.innerHTML = '';
+    dom.tradeLogBody.appendChild(frag);
+  }
+
+  async function onSignalRowClick(sig) {
+    state.selectedSignalId = sig.id;
+    renderTradeLog();
+    renderActiveSignalCard();
+
+    const needsSwitch = sig.pair !== state.pairSymbol || sig.timeframe !== state.timeframe;
+    if (needsSwitch) {
+      state.pairSymbol = sig.pair;
+      state.timeframe = sig.timeframe;
+      saveState();
+      renderPairControls();
+      renderTimeframeControls();
+      await loadMarketFeed();
+    }
+
+    ChartManager.highlightSignal(sig, true);
+    updateRiskCalculator();
+  }
+
+  function formatR(r) {
+    const val = Number(r || 0);
+    return `${val > 0 ? '+' : ''}${val.toFixed(2)}R`;
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function showToast(title, msg, type = 'info') {
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.innerHTML = `
+      <div class="toast-title">${escapeHtml(title)}</div>
+      <div class="toast-msg">${escapeHtml(msg)}</div>
+    `;
+    dom.toastContainer.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(8px)';
+      el.style.transition = 'all 0.2s ease';
+      setTimeout(() => el.remove(), 220);
+    }, 4200);
+  }
+
+  function startCandleCountdownTimer() {
+    setInterval(() => {
+      const tfSec = getActiveTfConfig().seconds;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const rem = tfSec - (nowSec % tfSec);
+
+      const hrs = Math.floor(rem / 3600);
+      const mins = Math.floor((rem % 3600) / 60);
+      const secs = rem % 60;
+
+      const pad = (n) => String(n).padStart(2, '0');
+      dom.candleCountdown.textContent =
+        hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+    }, 1000);
+  }
+
+  function bindEvents() {
+    // Mobile pair select
+    dom.pairSelectMobile.addEventListener('change', (e) => {
+      selectPair(e.target.value);
+    });
+
+    // Timeframes
+    dom.timeframeSelector.querySelectorAll('.tf-btn').forEach((btn) => {
+      btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf));
+    });
+
+    // Sound toggle
+    dom.soundToggleBtn.addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      saveState();
+      renderBotControls();
+      if (state.soundEnabled) Sound.playOutcome('TP1 HIT');
+    });
+
+    // Chart overlay toggles
+    dom.toggleEmaBtn.addEventListener('click', () => {
+      const next = !dom.toggleEmaBtn.classList.contains('active');
+      dom.toggleEmaBtn.classList.toggle('active', next);
+      ChartManager.toggleEma(next);
+    });
+
+    dom.toggleVolBtn.addEventListener('click', () => {
+      const next = !dom.toggleVolBtn.classList.contains('active');
+      dom.toggleVolBtn.classList.toggle('active', next);
+      ChartManager.toggleVolume(next);
+    });
+
+    dom.toggleLinesBtn.addEventListener('click', () => {
+      const next = !dom.toggleLinesBtn.classList.contains('active');
+      dom.toggleLinesBtn.classList.toggle('active', next);
+      ChartManager.toggleLines(next);
+    });
+
+    dom.fitChartBtn.addEventListener('click', () => {
+      ChartManager.fitContent();
+    });
+
+    // Bot Master Switch
+    dom.botMasterBtn.addEventListener('click', () => {
+      state.botActive = !state.botActive;
+      saveState();
+      renderBotControls();
+      showToast(
+        state.botActive ? 'Scalping Bot Activated' : 'Scalping Bot Paused',
+        state.botActive
+          ? 'Monitoring real-time confluence across ticks.'
+          : 'Auto-signal emissions paused.',
+        state.botActive ? 'info' : 'gold'
+      );
+    });
+
+    // Auto-Signal toggle
+    dom.autoSignalToggle.addEventListener('change', (e) => {
+      state.autoSignal = e.target.checked;
+      saveState();
+    });
+
+    // Confidence threshold slider
+    dom.confThresholdSlider.addEventListener('input', (e) => {
+      state.minConfidence = parseInt(e.target.value, 10) || 72;
+      dom.confThresholdValue.textContent = `${state.minConfidence}%`;
+      saveState();
+    });
+
+    // Force Scan / Test Signal
+    dom.forceScanBtn.addEventListener('click', () => {
+      if (state.candles.length < 30) {
+        showToast('Market Warming Up', 'Collecting bars before scanning.', 'info');
+        return;
+      }
+      runEvaluation(true);
+    });
+
+    // Jump back to latest signal
+    dom.jumpLatestBtn.addEventListener('click', () => {
+      if (!state.signals.length) return;
+      onSignalRowClick(state.signals[0]);
+    });
+
+    // Risk calculator inputs
+    dom.accountBalanceInput.addEventListener('input', () => {
+      const val = parseFloat(dom.accountBalanceInput.value);
+      if (val > 0) {
+        state.balance = val;
+        saveState();
+      }
+      updateRiskCalculator();
+    });
+
+    dom.riskPercentInput.addEventListener('input', () => {
+      const val = parseFloat(dom.riskPercentInput.value);
+      if (val > 0) {
+        state.riskPercent = val;
+        saveState();
+      }
+      renderRiskInputs();
+      updateRiskCalculator();
+    });
+
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.riskPercent = parseFloat(btn.dataset.risk);
+        saveState();
+        renderRiskInputs();
+        updateRiskCalculator();
+      });
+    });
+
+    // Trade Log Filters
+    dom.logFilterPills.querySelectorAll('.filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dom.logFilterPills.querySelectorAll('.filter-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.logFilter = btn.dataset.filter;
+        renderTradeLog();
+      });
+    });
+
+    // Clear History
+    dom.clearHistoryBtn.addEventListener('click', () => {
+      state.signals = [];
+      state.selectedSignalId = null;
+      state.lastAutoEmitByKey = {};
+      saveState();
+      SupabaseSync?.clearSignals();
+      ChartManager.setSignals([]);
+      ChartManager.highlightSignal(null, false);
+      renderActiveSignalCard();
+      renderTradeLog();
+      renderSessionStats();
+      updateRiskCalculator();
+      showToast('Session Cleared', 'All trade logs and session counters reset.', 'info');
+    });
+
+    // Custom Symbol Modal
+    const closeModal = () => dom.customSymbolModal.classList.add('hidden');
+    dom.customPairBtn.addEventListener('click', () => {
+      dom.customSymbolModal.classList.remove('hidden');
+      dom.customSymbolInput.value = '';
+      setTimeout(() => dom.customSymbolInput.focus(), 40);
+    });
+    dom.closeCustomModalBtn.addEventListener('click', closeModal);
+    dom.cancelCustomModalBtn.addEventListener('click', closeModal);
+    dom.customSymbolModal.addEventListener('click', (e) => {
+      if (e.target === dom.customSymbolModal) closeModal();
+    });
+
+    dom.customSymbolModal.querySelectorAll('.sugg-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        dom.customSymbolInput.value = chip.dataset.sym;
+        dom.customSymbolInput.focus();
+      });
+    });
+
+    dom.customSymbolForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = dom.customSymbolInput.value.trim();
+      if (!raw) return;
+      closeModal();
+      selectPair(raw);
+    });
+  }
+
+  async function syncFromSupabase() {
+    if (!SupabaseSync) return;
+    SupabaseSync.setStatusCallback(renderDbStatus);
+    const remote = await SupabaseSync.loadInitialData();
+    if (!remote.ok) return;
+
+    let changed = false;
+    if (remote.settings) {
+      const s = remote.settings;
+      if (s.pair_symbol) state.pairSymbol = s.pair_symbol;
+      if (s.timeframe && Config.TIMEFRAMES[s.timeframe]) state.timeframe = s.timeframe;
+      if (Array.isArray(s.custom_pairs)) state.customPairs = s.custom_pairs;
+      if (typeof s.bot_active === 'boolean') state.botActive = s.bot_active;
+      if (typeof s.auto_signal === 'boolean') state.autoSignal = s.auto_signal;
+      if (typeof s.min_confidence === 'number') state.minConfidence = s.min_confidence;
+      if (typeof s.sound_enabled === 'boolean') state.soundEnabled = s.sound_enabled;
+      if (typeof s.balance === 'number' && s.balance > 0) state.balance = s.balance;
+      if (typeof s.risk_percent === 'number' && s.risk_percent > 0) state.riskPercent = s.risk_percent;
+      changed = true;
+    } else {
+      SupabaseSync.saveSettings(state);
+    }
+
+    if (Array.isArray(remote.signals) && remote.signals.length > 0) {
+      state.signals = remote.signals;
+      changed = true;
+    } else if (state.signals.length > 0) {
+      state.signals.slice(0, 50).forEach((sig) => SupabaseSync.upsertSignal(sig));
+    }
+
+    if (changed) {
+      try {
+        localStorage.setItem(
+          Config.STORAGE_KEY,
+          JSON.stringify({
+            pairSymbol: state.pairSymbol,
+            timeframe: state.timeframe,
+            customPairs: state.customPairs,
+            botActive: state.botActive,
+            autoSignal: state.autoSignal,
+            minConfidence: state.minConfidence,
+            soundEnabled: state.soundEnabled,
+            balance: state.balance,
+            riskPercent: state.riskPercent,
+            signals: state.signals.slice(0, 120),
+          })
+        );
+      } catch (e) {}
+      renderPairControls();
+      renderTimeframeControls();
+      renderBotControls();
+      renderRiskInputs();
+      renderTradeLog();
+      renderSessionStats();
+      renderActiveSignalCard();
+      ChartManager.setSignals(state.signals);
+      ChartManager.highlightSignal(getDisplaySignal(), false);
+      updateRiskCalculator();
+    }
+  }
+
+  async function init() {
+    cacheDom();
+    loadState();
+
+    ChartManager.init(
+      dom.chartContainer,
+      dom.fallbackChartCanvas,
+      (candle, ema9, ema21) => updateHudValues(candle, ema9, ema21)
+    );
+
+    DataFeed.setCallbacks({
+      onStatus: onFeedStatus,
+      onHistory: onHistoryLoaded,
+      onUpdate: onMarketUpdate,
+    });
+
+    renderPairControls();
+    renderTimeframeControls();
+    renderBotControls();
+    renderRiskInputs();
+    renderTradeLog();
+    renderSessionStats();
+    renderActiveSignalCard();
+
+    bindEvents();
+    startCandleCountdownTimer();
+    await syncFromSupabase();
+    await loadMarketFeed();
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})(window);
