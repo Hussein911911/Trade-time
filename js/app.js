@@ -1,8 +1,6 @@
 /**
  * app.js
- * Main controller for TRADE-TIME Scalping Terminal.
- * Coordinates state, localStorage persistence, market feed, chart overlays,
- * bot automation, risk calculator, and trade log UI.
+ * Main controller for TRADE-TIME Modern Scalping Terminal.
  */
 (function (global) {
   'use strict';
@@ -20,16 +18,17 @@
     soundEnabled: true,
     balance: 10000,
     riskPercent: 1.0,
-    signals: [], // newest first
+    signals: [],
     selectedSignalId: null,
-    logFilter: 'ALL', // ALL | OPEN | CLOSED
+    logFilter: 'ALL',
+    activeUtilTab: 'risk', // risk | stats
+    authMode: 'signin', // signin | signup
     lastAutoEmitByKey: {},
     candles: [],
     lastPrice: null,
     lastEval: null,
   };
 
-  // Cached DOM references
   const dom = {};
 
   function cacheDom() {
@@ -38,13 +37,16 @@
       'pairSelectMobile',
       'customPairBtn',
       'timeframeSelector',
-      'dbStatusBadge',
-      'dbStatusText',
       'feedStatusBadge',
       'feedStatusText',
+      'dbStatusBadge',
+      'dbStatusText',
       'soundToggleBtn',
       'soundIconOn',
       'soundIconOff',
+      'authBtn',
+      'authAvatar',
+      'authBtnLabel',
       'tickerSymbol',
       'tickerAssetTag',
       'tickerTfTag',
@@ -76,8 +78,9 @@
       'logCountBadge',
       'logFilterPills',
       'clearHistoryBtn',
-      'tradeLogBody',
+      'tradeLogList',
       'botStatusDot',
+      'botSubStatus',
       'botMasterBtn',
       'botMasterLabel',
       'autoSignalToggle',
@@ -102,6 +105,8 @@
       'sigTP1',
       'sigTP2',
       'sigFactors',
+      'tabPanelRisk',
+      'tabPanelStats',
       'calcBasisBadge',
       'accountBalanceInput',
       'riskPercentInput',
@@ -114,12 +119,26 @@
       'statWins',
       'statLosses',
       'statWinRate',
+      'statWinRateBar',
       'statNetPnl',
       'customSymbolModal',
       'closeCustomModalBtn',
       'cancelCustomModalBtn',
       'customSymbolForm',
       'customSymbolInput',
+      'authModal',
+      'closeAuthModalBtn',
+      'cancelAuthModalBtn',
+      'authSignedInView',
+      'authUserEmail',
+      'authSignOutBtn',
+      'authDoneBtn',
+      'authForm',
+      'authModeTabs',
+      'authEmailInput',
+      'authPasswordInput',
+      'authFeedbackBox',
+      'authSubmitBtn',
       'toastContainer',
     ];
     ids.forEach((id) => {
@@ -142,9 +161,7 @@
       if (typeof saved.balance === 'number' && saved.balance > 0) state.balance = saved.balance;
       if (typeof saved.riskPercent === 'number' && saved.riskPercent > 0) state.riskPercent = saved.riskPercent;
       if (Array.isArray(saved.signals)) state.signals = saved.signals;
-    } catch (e) {
-      // ignore corrupt storage
-    }
+    } catch (e) {}
   }
 
   function saveState() {
@@ -162,24 +179,44 @@
         signals: state.signals.slice(0, 120),
       };
       localStorage.setItem(Config.STORAGE_KEY, JSON.stringify(payload));
-    } catch (e) {
-      // ignore quota errors
-    }
+    } catch (e) {}
     SupabaseSync?.saveSettings(state);
   }
 
   function renderDbStatus(status) {
     if (!dom.dbStatusBadge || !dom.dbStatusText) return;
     if (status === 'SYNCED') {
-      dom.dbStatusBadge.className = 'db-badge synced';
-      dom.dbStatusText.textContent = 'DB SYNCED';
+      dom.dbStatusBadge.className = 'status-pill-nav db synced';
+      dom.dbStatusText.textContent = SupabaseSync.getUser() ? 'CLOUD SYNCED' : 'DB SYNCED';
     } else if (status === 'LOCAL') {
-      dom.dbStatusBadge.className = 'db-badge local';
-      dom.dbStatusText.textContent = 'LOCAL CACHE';
+      dom.dbStatusBadge.className = 'status-pill-nav db local';
+      dom.dbStatusText.textContent = 'LOCAL';
     } else {
-      dom.dbStatusBadge.className = 'db-badge connecting';
-      dom.dbStatusText.textContent = 'DB SYNC...';
+      dom.dbStatusBadge.className = 'status-pill-nav db connecting';
+      dom.dbStatusText.textContent = 'SYNCING';
     }
+  }
+
+  function renderAuthUI(user) {
+    if (!dom.authBtn) return;
+    if (user) {
+      const email = user.email || 'Trader';
+      const initial = email.charAt(0).toUpperCase();
+      const shortName = email.split('@')[0].slice(0, 12);
+      dom.authBtn.classList.add('signed-in');
+      dom.authAvatar.textContent = initial;
+      dom.authBtnLabel.textContent = shortName;
+      dom.authSignedInView.classList.remove('hidden');
+      dom.authForm.classList.add('hidden');
+      dom.authUserEmail.textContent = email;
+    } else {
+      dom.authBtn.classList.remove('signed-in');
+      dom.authAvatar.textContent = 'G';
+      dom.authBtnLabel.textContent = 'Sign In';
+      dom.authSignedInView.classList.add('hidden');
+      dom.authForm.classList.remove('hidden');
+    }
+    renderDbStatus(SupabaseSync.status);
   }
 
   function getActivePairConfig() {
@@ -193,19 +230,16 @@
   function renderPairControls() {
     const allPairs = Config.DEFAULT_PAIRS.concat(state.customPairs);
 
-    // Desktop pills
     dom.pairPills.innerHTML = '';
     allPairs.forEach((p) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `pair-pill${p.symbol === state.pairSymbol ? ' active' : ''}`;
       btn.textContent = p.symbol;
-      btn.dataset.symbol = p.symbol;
       btn.addEventListener('click', () => selectPair(p.symbol));
       dom.pairPills.appendChild(btn);
     });
 
-    // Mobile dropdown
     dom.pairSelectMobile.innerHTML = '';
     allPairs.forEach((p) => {
       const opt = document.createElement('option');
@@ -217,8 +251,7 @@
   }
 
   function renderTimeframeControls() {
-    const buttons = dom.timeframeSelector.querySelectorAll('.tf-btn');
-    buttons.forEach((btn) => {
+    dom.timeframeSelector.querySelectorAll('.tf-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tf === state.timeframe);
     });
   }
@@ -226,8 +259,11 @@
   function renderBotControls() {
     dom.botMasterBtn.classList.toggle('active', state.botActive);
     dom.botMasterBtn.setAttribute('aria-pressed', String(state.botActive));
-    dom.botMasterLabel.textContent = state.botActive ? 'BOT ACTIVE' : 'PAUSED';
+    dom.botMasterLabel.textContent = state.botActive ? 'Active' : 'Paused';
     dom.botStatusDot.classList.toggle('active', state.botActive);
+    dom.botSubStatus.textContent = state.botActive
+      ? 'Auto-scanning live bars'
+      : 'Bot paused · manual scan only';
 
     dom.autoSignalToggle.checked = state.autoSignal;
     dom.confThresholdSlider.value = String(state.minConfidence);
@@ -289,15 +325,13 @@
     await DataFeed.connect(pairCfg, tfCfg);
   }
 
-  function onFeedStatus(mode) {
+  function onFeedStatus(mode, label) {
     if (mode === 'LIVE') {
-      dom.feedStatusBadge.classList.remove('simulated');
-      dom.feedStatusBadge.classList.add('live');
-      dom.feedStatusText.textContent = 'LIVE STREAM';
+      dom.feedStatusBadge.className = 'status-pill-nav live';
+      dom.feedStatusText.textContent = label || 'LIVE STREAM';
     } else {
-      dom.feedStatusBadge.classList.remove('live');
-      dom.feedStatusBadge.classList.add('simulated');
-      dom.feedStatusText.textContent = 'SIMULATED FEED';
+      dom.feedStatusBadge.className = 'status-pill-nav simulated';
+      dom.feedStatusText.textContent = label || 'SIMULATED';
     }
   }
 
@@ -316,13 +350,10 @@
       updateTelemetryAndHud(candles, last);
     }
 
-    // Highlight pinned or latest signal for this pair
     const sigToShow = getDisplaySignal();
     ChartManager.highlightSignal(sigToShow, false);
     renderActiveSignalCard();
     updateRiskCalculator();
-
-    // Run confluence evaluation right away
     runEvaluation(false);
   }
 
@@ -331,7 +362,6 @@
     ChartManager.updateLastCandle(candle, isNewBar, allCandles);
     updateTelemetryAndHud(allCandles, candle);
 
-    // 1. Evaluate open signal outcomes against live tick/candle
     const transitions = SignalEngine.evaluateOutcomes(
       state.signals,
       state.pairSymbol,
@@ -349,7 +379,7 @@
           newStatus === 'TP2 HIT' ? 'gold' : newStatus === 'TP1 HIT' ? 'buy' : 'sell';
         showToast(
           `${signal.pair} ${newStatus}`,
-          `${signal.side} (${signal.timeframe}) ${newStatus === 'SL HIT' ? 'stopped out' : 'target reached'} · ${formatR(signal.resultR)}`,
+          `${signal.side} (${signal.timeframe}) · ${formatR(signal.resultR)}`,
           type
         );
       });
@@ -361,7 +391,6 @@
       ChartManager.renderPriceLines();
     }
 
-    // 2. Run Confluence Scanner & Auto-Signal Bot
     runEvaluation(false);
   }
 
@@ -369,7 +398,6 @@
     const pairCfg = getActivePairConfig();
     const dec = pairCfg.decimals;
 
-    // Price flash
     const prevPrice = state.lastPrice;
     const currPrice = latestCandle.close;
     dom.livePrice.textContent = Config.formatPrice(currPrice, dec);
@@ -380,7 +408,6 @@
     }
     state.lastPrice = currPrice;
 
-    // Session stats across loaded bars
     let sesHigh = -Infinity;
     let sesLow = Infinity;
     for (const c of candles) {
@@ -391,7 +418,7 @@
     const chgPct = ((currPrice - firstOpen) / Math.max(firstOpen, 1e-9)) * 100;
 
     dom.priceChangePct.textContent = `${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%`;
-    dom.priceChangePct.className = `price-change ${chgPct > 0.005 ? 'up' : chgPct < -0.005 ? 'down' : 'neutral'}`;
+    dom.priceChangePct.className = `change-pill ${chgPct > 0.005 ? 'up' : chgPct < -0.005 ? 'down' : 'neutral'}`;
 
     dom.metricHigh.textContent = Config.formatPrice(sesHigh, dec);
     dom.metricLow.textContent = Config.formatPrice(sesLow, dec);
@@ -403,8 +430,8 @@
       dom.metricAtr.textContent = atr != null ? Config.formatPrice(atr, dec) : '--';
       if (rsi != null) {
         dom.metricRsi.textContent = rsi.toFixed(1);
-        dom.metricRsi.className = `metric-val mono ${
-          rsi >= 68 ? 'accent-red' : rsi <= 32 ? 'accent-green' : ''
+        dom.metricRsi.className = `kpi-val mono ${
+          rsi >= 68 ? 'text-red' : rsi <= 32 ? 'text-green' : ''
         }`;
       }
       updateHudValues(latestCandle, bundle.latest.ema9, bundle.latest.ema21);
@@ -437,10 +464,9 @@
     });
     state.lastEval = result;
 
-    // Update Scanner Bar
     if (!result.ready) {
       dom.scannerRegimeBadge.textContent = 'WARMUP';
-      dom.scannerRegimeBadge.className = 'regime-badge neutral';
+      dom.scannerRegimeBadge.className = 'regime-pill neutral';
       dom.scannerSummary.textContent = result.summary;
       dom.scannerMeterFill.style.width = '0%';
       dom.scannerScoreText.textContent = '--%';
@@ -448,14 +474,13 @@
     }
 
     dom.scannerRegimeBadge.textContent = result.regime;
-    dom.scannerRegimeBadge.className = `regime-badge ${
+    dom.scannerRegimeBadge.className = `regime-pill ${
       result.regime === 'BULL' ? 'bull' : result.regime === 'BEAR' ? 'bear' : 'neutral'
     }`;
     dom.scannerSummary.textContent = result.summary;
     dom.scannerMeterFill.style.width = `${result.confidence}%`;
     dom.scannerScoreText.textContent = `${result.confidence}%`;
 
-    // Determine whether to emit a new signal
     if (force && result.signal) {
       emitSignal(result.signal);
       return result.signal;
@@ -480,14 +505,12 @@
   }
 
   function emitSignal(signal) {
-    // Snapshot current risk amount for realistic dollar P&L accounting
     const riskUsd = Math.max(1, (state.balance * state.riskPercent) / 100);
     signal.riskUsd = Number(riskUsd.toFixed(2));
 
     state.signals.unshift(signal);
     if (state.signals.length > 150) state.signals.pop();
 
-    // Auto-focus newly emitted signal
     state.selectedSignalId = signal.id;
     saveState();
     SupabaseSync?.upsertSignal(signal);
@@ -502,8 +525,8 @@
     updateRiskCalculator();
 
     showToast(
-      `${signal.side} ${signal.pair} (${signal.timeframe})`,
-      `Conf ${signal.confidence}% · Entry ${Config.formatPrice(signal.entry, signal.decimals)} · TP1 ${Config.formatPrice(signal.tp1, signal.decimals)}`,
+      `${signal.side} ${signal.pair} · ${signal.timeframe}`,
+      `Conf ${signal.confidence}% · Entry ${Config.formatPrice(signal.entry, signal.decimals)}`,
       signal.side === 'BUY' ? 'buy' : 'sell'
     );
   }
@@ -513,12 +536,7 @@
       const pinned = state.signals.find((s) => s.id === state.selectedSignalId);
       if (pinned) return pinned;
     }
-    // Otherwise latest signal matching current pair, or overall latest signal
-    return (
-      state.signals.find((s) => s.pair === state.pairSymbol) ||
-      state.signals[0] ||
-      null
-    );
+    return state.signals.find((s) => s.pair === state.pairSymbol) || state.signals[0] || null;
   }
 
   function renderActiveSignalCard() {
@@ -528,7 +546,7 @@
       dom.activeSignalContent.classList.add('hidden');
       dom.selectedSignalHint.classList.add('hidden');
       dom.jumpLatestBtn.classList.add('hidden');
-      dom.signalCardTitle.textContent = 'ACTIVE SIGNAL';
+      dom.signalCardTitle.textContent = 'Active Setup';
       return;
     }
 
@@ -539,10 +557,10 @@
     const isPinnedOlder = Boolean(state.selectedSignalId && state.selectedSignalId !== latestId);
     dom.selectedSignalHint.classList.toggle('hidden', !isPinnedOlder);
     dom.jumpLatestBtn.classList.toggle('hidden', !isPinnedOlder);
-    dom.signalCardTitle.textContent = isPinnedOlder ? 'SELECTED SIGNAL' : 'ACTIVE SIGNAL';
+    dom.signalCardTitle.textContent = isPinnedOlder ? 'Selected Setup' : 'Active Setup';
 
     dom.sigDirectionBadge.textContent = sig.side === 'BUY' ? 'BUY / UP' : 'SELL / DOWN';
-    dom.sigDirectionBadge.className = `dir-badge ${sig.side === 'BUY' ? 'buy' : 'sell'}`;
+    dom.sigDirectionBadge.className = `side-hero ${sig.side === 'BUY' ? 'buy' : 'sell'}`;
 
     dom.sigPairTf.textContent = `${sig.pair} · ${sig.timeframe}`;
     dom.sigTime.textContent = new Date(sig.createdAt).toLocaleTimeString([], {
@@ -561,7 +579,7 @@
             ? 'sl'
             : 'open';
     dom.sigStatusBadge.textContent = sig.status;
-    dom.sigStatusBadge.className = `status-pill ${statusClass}`;
+    dom.sigStatusBadge.className = `status-badge ${statusClass}`;
     dom.sigRR.textContent = `R:R 1:${sig.rr1} / 1:${sig.rr2}`;
 
     const dec = sig.decimals ?? 2;
@@ -594,17 +612,15 @@
     let slPrice = null;
     let rr1 = tfCfg.tp1Rr;
     let rr2 = tfCfg.tp2Rr;
-    let refPair = pairCfg;
 
     if (sig && sig.pair === pairCfg.symbol) {
       entryPrice = sig.entry;
       slPrice = sig.sl;
       rr1 = sig.rr1;
       rr2 = sig.rr2;
-      dom.calcBasisBadge.textContent = `${sig.side} SIGNAL`;
+      dom.calcBasisBadge.textContent = `${sig.side} SETUP`;
     } else if (state.lastEval && state.lastEval.atr && entryPrice) {
-      const slDist = state.lastEval.atr * tfCfg.atrSlMult;
-      slPrice = entryPrice - slDist;
+      slPrice = entryPrice - state.lastEval.atr * tfCfg.atrSlMult;
       dom.calcBasisBadge.textContent = 'LIVE ATR';
     } else if (entryPrice) {
       slPrice = entryPrice * (1 - pairCfg.baseVol * 2);
@@ -621,28 +637,26 @@
     const stopDist = Math.abs(entryPrice - slPrice);
     const stopPct = (stopDist / Math.max(entryPrice, 1e-9)) * 100;
 
-    dom.calcStopDist.textContent = `${Config.formatPrice(stopDist, refPair.decimals)} (${stopPct.toFixed(2)}%)`;
+    dom.calcStopDist.textContent = `${Config.formatPrice(stopDist, pairCfg.decimals)} (${stopPct.toFixed(2)}%)`;
 
     if (stopDist > 0) {
       const units = riskUsd / stopDist;
-      if (refPair.assetClass === 'FOREX') {
-        const lots = units / refPair.contractSize;
+      if (pairCfg.assetClass === 'FOREX') {
+        const lots = units / pairCfg.contractSize;
         dom.calcPositionSize.textContent = `${lots.toFixed(2)} Lots (${Math.round(units).toLocaleString()} u)`;
-      } else if (refPair.assetClass === 'GOLD') {
-        const lots = units / refPair.contractSize;
+      } else if (pairCfg.assetClass === 'GOLD') {
+        const lots = units / pairCfg.contractSize;
         dom.calcPositionSize.textContent = `${units.toFixed(2)} oz (${lots.toFixed(2)} Lots)`;
       } else {
         const unitStr = units >= 100 ? units.toFixed(1) : units >= 1 ? units.toFixed(3) : units.toFixed(4);
         const notional = units * entryPrice;
-        dom.calcPositionSize.textContent = `${unitStr} ${refPair.unitLabel} ($${Math.round(notional).toLocaleString()})`;
+        dom.calcPositionSize.textContent = `${unitStr} ${pairCfg.unitLabel} ($${Math.round(notional).toLocaleString()})`;
       }
     } else {
       dom.calcPositionSize.textContent = '--';
     }
 
-    const tp1Usd = riskUsd * rr1;
-    const tp2Usd = riskUsd * rr2;
-    dom.calcTargetProfit.textContent = `+$${tp1Usd.toFixed(0)} / +$${tp2Usd.toFixed(0)}`;
+    dom.calcTargetProfit.textContent = `+$${(riskUsd * rr1).toFixed(0)} / +$${(riskUsd * rr2).toFixed(0)}`;
   }
 
   function renderSessionStats() {
@@ -671,14 +685,15 @@
     dom.statWins.textContent = String(wins);
     dom.statLosses.textContent = String(losses);
     dom.statWinRate.textContent = `${winRate.toFixed(1)}%`;
+    dom.statWinRateBar.style.width = `${winRate.toFixed(1)}%`;
 
     dom.statNetR.textContent = formatR(netR);
-    dom.statNetR.className = `mono stat-r-badge ${netR > 0 ? 'accent-green' : netR < 0 ? 'accent-red' : ''}`;
+    dom.statNetR.className = `r-pill mono ${netR > 0 ? 'text-green' : netR < 0 ? 'text-red' : ''}`;
 
     const sign = netPnlUsd > 0 ? '+' : netPnlUsd < 0 ? '-' : '';
     dom.statNetPnl.textContent = `${sign}$${Math.abs(netPnlUsd).toFixed(2)}`;
-    dom.statNetPnl.className = `stat-val mono ${
-      netPnlUsd > 0 ? 'accent-green' : netPnlUsd < 0 ? 'accent-red' : ''
+    dom.statNetPnl.className = `perf-pnl mono ${
+      netPnlUsd > 0 ? 'text-green' : netPnlUsd < 0 ? 'text-red' : ''
     }`;
   }
 
@@ -692,24 +707,21 @@
     });
 
     if (filtered.length === 0) {
-      dom.tradeLogBody.innerHTML = `
-        <tr class="empty-row">
-          <td colspan="9">
-            ${
-              state.signals.length === 0
-                ? 'No signals emitted yet. Enable Auto-Signal or click <strong>Force Scan</strong> to generate a setup.'
-                : 'No signals match the current filter.'
-            }
-          </td>
-        </tr>`;
+      dom.tradeLogList.innerHTML = `
+        <div class="feed-empty">
+          ${
+            state.signals.length === 0
+              ? 'No signals yet. Click <strong>Scan Market Now</strong> or enable Auto-Emit to catch setups.'
+              : 'No signals match this filter.'
+          }
+        </div>`;
       return;
     }
 
     const frag = document.createDocumentFragment();
     filtered.forEach((sig) => {
-      const tr = document.createElement('tr');
-      tr.className = `signal-row${sig.id === state.selectedSignalId ? ' selected' : ''}`;
-      tr.dataset.id = sig.id;
+      const card = document.createElement('div');
+      card.className = `signal-item-card${sig.id === state.selectedSignalId ? ' selected' : ''}`;
 
       const dec = sig.decimals ?? 2;
       const timeStr = new Date(sig.createdAt).toLocaleTimeString([], {
@@ -728,31 +740,41 @@
               : 'open';
 
       const pnlUsd = (sig.resultR || 0) * (sig.riskUsd || (state.balance * state.riskPercent) / 100);
-      let resultHtml = '<span class="muted">LIVE</span>';
+      let resultHtml = '<span class="sig-row-res" style="color:var(--text-dim)">Live</span>';
       if (sig.status !== 'OPEN') {
-        const cls = sig.resultR >= 0 ? 'accent-green' : 'accent-red';
+        const cls = sig.resultR >= 0 ? 'text-green' : 'text-red';
         const usdSign = pnlUsd >= 0 ? '+' : '-';
-        resultHtml = `<span class="${cls}">${formatR(sig.resultR)} (${usdSign}$${Math.abs(pnlUsd).toFixed(0)})</span>`;
+        resultHtml = `<span class="sig-row-res ${cls}">${formatR(sig.resultR)} · ${usdSign}$${Math.abs(pnlUsd).toFixed(0)}</span>`;
       }
 
-      tr.innerHTML = `
-        <td>${timeStr}</td>
-        <td><strong>${escapeHtml(sig.pair)}</strong> <span class="muted">${escapeHtml(sig.timeframe)}</span></td>
-        <td><span class="side-pill ${sig.side === 'BUY' ? 'buy' : 'sell'}">${sig.side}</span></td>
-        <td class="accent-gold">${sig.confidence}%</td>
-        <td>${Config.formatPrice(sig.entry, dec)}</td>
-        <td><span class="accent-green">${Config.formatPrice(sig.tp1, dec)}</span> / <span class="accent-gold">${Config.formatPrice(sig.tp2, dec)}</span></td>
-        <td class="accent-red">${Config.formatPrice(sig.sl, dec)}</td>
-        <td><span class="status-pill ${statusCls}">${sig.status}</span></td>
-        <td class="text-right">${resultHtml}</td>
+      card.innerHTML = `
+        <span class="sig-row-side ${sig.side === 'BUY' ? 'buy' : 'sell'}">${sig.side}</span>
+        <div class="sig-row-main">
+          <div class="sig-row-title">
+            <span>${escapeHtml(sig.pair)}</span>
+            <span class="pill-tag blue">${escapeHtml(sig.timeframe)}</span>
+            <span class="pill-tag gold">${sig.confidence}%</span>
+          </div>
+          <span class="sig-row-sub">${timeStr}</span>
+        </div>
+        <div class="sig-row-levels">
+          <div><span>Entry</span> <strong>${Config.formatPrice(sig.entry, dec)}</strong></div>
+          <div><span>TP1</span> <strong class="text-green">${Config.formatPrice(sig.tp1, dec)}</strong></div>
+          <div><span>TP2</span> <strong class="text-gold">${Config.formatPrice(sig.tp2, dec)}</strong></div>
+          <div><span>SL</span> <strong class="text-red">${Config.formatPrice(sig.sl, dec)}</strong></div>
+        </div>
+        <div class="sig-row-right">
+          <span class="status-badge ${statusCls}">${sig.status}</span>
+          ${resultHtml}
+        </div>
       `;
 
-      tr.addEventListener('click', () => onSignalRowClick(sig));
-      frag.appendChild(tr);
+      card.addEventListener('click', () => onSignalRowClick(sig));
+      frag.appendChild(card);
     });
 
-    dom.tradeLogBody.innerHTML = '';
-    dom.tradeLogBody.appendChild(frag);
+    dom.tradeLogList.innerHTML = '';
+    dom.tradeLogList.appendChild(frag);
   }
 
   async function onSignalRowClick(sig) {
@@ -818,18 +840,23 @@
     }, 1000);
   }
 
-  function bindEvents() {
-    // Mobile pair select
-    dom.pairSelectMobile.addEventListener('change', (e) => {
-      selectPair(e.target.value);
-    });
+  function setAuthFeedback(message, type) {
+    if (!message) {
+      dom.authFeedbackBox.classList.add('hidden');
+      dom.authFeedbackBox.textContent = '';
+      return;
+    }
+    dom.authFeedbackBox.textContent = message;
+    dom.authFeedbackBox.className = `auth-feedback ${type}`;
+  }
 
-    // Timeframes
+  function bindEvents() {
+    dom.pairSelectMobile.addEventListener('change', (e) => selectPair(e.target.value));
+
     dom.timeframeSelector.querySelectorAll('.tf-btn').forEach((btn) => {
       btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf));
     });
 
-    // Sound toggle
     dom.soundToggleBtn.addEventListener('click', () => {
       state.soundEnabled = !state.soundEnabled;
       saveState();
@@ -837,7 +864,6 @@
       if (state.soundEnabled) Sound.playOutcome('TP1 HIT');
     });
 
-    // Chart overlay toggles
     dom.toggleEmaBtn.addEventListener('click', () => {
       const next = !dom.toggleEmaBtn.classList.contains('active');
       dom.toggleEmaBtn.classList.toggle('active', next);
@@ -856,38 +882,30 @@
       ChartManager.toggleLines(next);
     });
 
-    dom.fitChartBtn.addEventListener('click', () => {
-      ChartManager.fitContent();
-    });
+    dom.fitChartBtn.addEventListener('click', () => ChartManager.fitContent());
 
-    // Bot Master Switch
     dom.botMasterBtn.addEventListener('click', () => {
       state.botActive = !state.botActive;
       saveState();
       renderBotControls();
       showToast(
-        state.botActive ? 'Scalping Bot Activated' : 'Scalping Bot Paused',
-        state.botActive
-          ? 'Monitoring real-time confluence across ticks.'
-          : 'Auto-signal emissions paused.',
+        state.botActive ? 'Bot Activated' : 'Bot Paused',
+        state.botActive ? 'Monitoring live confluence.' : 'Auto-signals paused.',
         state.botActive ? 'info' : 'gold'
       );
     });
 
-    // Auto-Signal toggle
     dom.autoSignalToggle.addEventListener('change', (e) => {
       state.autoSignal = e.target.checked;
       saveState();
     });
 
-    // Confidence threshold slider
     dom.confThresholdSlider.addEventListener('input', (e) => {
       state.minConfidence = parseInt(e.target.value, 10) || 72;
       dom.confThresholdValue.textContent = `${state.minConfidence}%`;
       saveState();
     });
 
-    // Force Scan / Test Signal
     dom.forceScanBtn.addEventListener('click', () => {
       if (state.candles.length < 30) {
         showToast('Market Warming Up', 'Collecting bars before scanning.', 'info');
@@ -896,13 +914,21 @@
       runEvaluation(true);
     });
 
-    // Jump back to latest signal
     dom.jumpLatestBtn.addEventListener('click', () => {
-      if (!state.signals.length) return;
-      onSignalRowClick(state.signals[0]);
+      if (state.signals.length) onSignalRowClick(state.signals[0]);
     });
 
-    // Risk calculator inputs
+    // Utility Tabs (Risk Calc | Performance)
+    document.querySelectorAll('.util-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.util-tab-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        dom.tabPanelRisk.classList.toggle('hidden', tab !== 'risk');
+        dom.tabPanelStats.classList.toggle('hidden', tab !== 'stats');
+      });
+    });
+
     dom.accountBalanceInput.addEventListener('input', () => {
       const val = parseFloat(dom.accountBalanceInput.value);
       if (val > 0) {
@@ -931,7 +957,6 @@
       });
     });
 
-    // Trade Log Filters
     dom.logFilterPills.querySelectorAll('.filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         dom.logFilterPills.querySelectorAll('.filter-btn').forEach((b) => b.classList.remove('active'));
@@ -941,7 +966,6 @@
       });
     });
 
-    // Clear History
     dom.clearHistoryBtn.addEventListener('click', () => {
       state.signals = [];
       state.selectedSignalId = null;
@@ -954,41 +978,124 @@
       renderTradeLog();
       renderSessionStats();
       updateRiskCalculator();
-      showToast('Session Cleared', 'All trade logs and session counters reset.', 'info');
+      showToast('Signals Cleared', 'Session history reset.', 'info');
     });
 
     // Custom Symbol Modal
-    const closeModal = () => dom.customSymbolModal.classList.add('hidden');
+    const closeCustomModal = () => dom.customSymbolModal.classList.add('hidden');
     dom.customPairBtn.addEventListener('click', () => {
       dom.customSymbolModal.classList.remove('hidden');
       dom.customSymbolInput.value = '';
       setTimeout(() => dom.customSymbolInput.focus(), 40);
     });
-    dom.closeCustomModalBtn.addEventListener('click', closeModal);
-    dom.cancelCustomModalBtn.addEventListener('click', closeModal);
+    dom.closeCustomModalBtn.addEventListener('click', closeCustomModal);
+    dom.cancelCustomModalBtn.addEventListener('click', closeCustomModal);
     dom.customSymbolModal.addEventListener('click', (e) => {
-      if (e.target === dom.customSymbolModal) closeModal();
+      if (e.target === dom.customSymbolModal) closeCustomModal();
     });
-
     dom.customSymbolModal.querySelectorAll('.sugg-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         dom.customSymbolInput.value = chip.dataset.sym;
         dom.customSymbolInput.focus();
       });
     });
-
     dom.customSymbolForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const raw = dom.customSymbolInput.value.trim();
       if (!raw) return;
-      closeModal();
+      closeCustomModal();
       selectPair(raw);
+    });
+
+    // Auth Modal
+    const closeAuthModal = () => {
+      dom.authModal.classList.add('hidden');
+      setAuthFeedback('', '');
+    };
+    dom.authBtn.addEventListener('click', () => {
+      setAuthFeedback('', '');
+      dom.authModal.classList.remove('hidden');
+    });
+    dom.closeAuthModalBtn.addEventListener('click', closeAuthModal);
+    dom.cancelAuthModalBtn.addEventListener('click', closeAuthModal);
+    dom.authDoneBtn.addEventListener('click', closeAuthModal);
+    dom.authModal.addEventListener('click', (e) => {
+      if (e.target === dom.authModal) closeAuthModal();
+    });
+
+    dom.authModeTabs.querySelectorAll('.auth-tab').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        dom.authModeTabs.querySelectorAll('.auth-tab').forEach((b) => b.classList.remove('active'));
+        tabBtn.classList.add('active');
+        state.authMode = tabBtn.dataset.mode;
+        dom.authSubmitBtn.textContent = state.authMode === 'signup' ? 'Create Account' : 'Sign In';
+        setAuthFeedback('', '');
+      });
+    });
+
+    dom.authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = dom.authEmailInput.value.trim();
+      const password = dom.authPasswordInput.value;
+      if (!email || password.length < 6) {
+        setAuthFeedback('Enter a valid email and at least 6 characters.', 'error');
+        return;
+      }
+
+      dom.authSubmitBtn.disabled = true;
+      setAuthFeedback('', '');
+
+      try {
+        if (state.authMode === 'signup') {
+          const res = await SupabaseSync.signUp(email, password);
+          if (res.needsEmailConfirm) {
+            setAuthFeedback('Account created! Please check your email to confirm.', 'success');
+            dom.authSubmitBtn.disabled = false;
+            return;
+          }
+          showToast('Account Created', `Signed in as ${email}`, 'gold');
+        } else {
+          await SupabaseSync.signIn(email, password);
+          showToast('Signed In', `Syncing trades for ${email}`, 'info');
+        }
+
+        closeAuthModal();
+        state.signals = [];
+        state.selectedSignalId = null;
+        await syncFromSupabase();
+        await loadMarketFeed();
+      } catch (err) {
+        setAuthFeedback(err.message || 'Authentication failed', 'error');
+      } finally {
+        dom.authSubmitBtn.disabled = false;
+      }
+    });
+
+    dom.authSignOutBtn.addEventListener('click', async () => {
+      await SupabaseSync.signOut();
+      closeAuthModal();
+      state.signals = [];
+      state.selectedSignalId = null;
+      loadState();
+      await syncFromSupabase();
+      renderPairControls();
+      renderTimeframeControls();
+      renderBotControls();
+      renderRiskInputs();
+      renderTradeLog();
+      renderSessionStats();
+      renderActiveSignalCard();
+      ChartManager.setSignals(state.signals);
+      ChartManager.highlightSignal(getDisplaySignal(), false);
+      showToast('Signed Out', 'Switched back to guest workspace.', 'info');
     });
   }
 
   async function syncFromSupabase() {
     if (!SupabaseSync) return;
     SupabaseSync.setStatusCallback(renderDbStatus);
+    SupabaseSync.setAuthCallback(renderAuthUI);
+
     const remote = await SupabaseSync.loadInitialData();
     if (!remote.ok) return;
 
@@ -1009,11 +1116,13 @@
       SupabaseSync.saveSettings(state);
     }
 
-    if (Array.isArray(remote.signals) && remote.signals.length > 0) {
-      state.signals = remote.signals;
-      changed = true;
-    } else if (state.signals.length > 0) {
-      state.signals.slice(0, 50).forEach((sig) => SupabaseSync.upsertSignal(sig));
+    if (Array.isArray(remote.signals)) {
+      if (remote.signals.length > 0) {
+        state.signals = remote.signals;
+        changed = true;
+      } else if (!SupabaseSync.getUser() && state.signals.length > 0) {
+        state.signals.slice(0, 50).forEach((sig) => SupabaseSync.upsertSignal(sig));
+      }
     }
 
     if (changed) {
@@ -1050,6 +1159,11 @@
   async function init() {
     cacheDom();
     loadState();
+
+    SupabaseSync.setStatusCallback(renderDbStatus);
+    SupabaseSync.setAuthCallback(renderAuthUI);
+    await SupabaseSync.restoreSession();
+    renderAuthUI(SupabaseSync.getUser());
 
     ChartManager.init(
       dom.chartContainer,
