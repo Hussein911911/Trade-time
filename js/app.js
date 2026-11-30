@@ -42,13 +42,9 @@
       'app',
       'mobileNavBar',
       'mobOpenBadge',
-      'ticketQuickScanBtn',
-      'menuAddSymbolBtn',
       'toggleTicketPaneBtn',
       'toggleOneClickBtn',
-      'menuScanBtn',
       'pairSelectMobile',
-      'customPairBtn',
       'watchAddBtn',
       'mwTabs',
       'mwQuotesView',
@@ -92,8 +88,6 @@
       'toggleEmaBtn',
       'toggleVolBtn',
       'toggleLinesBtn',
-      'zoomInBtn',
-      'zoomOutBtn',
       'fitChartBtn',
       'chartContainer',
       'fallbackChartCanvas',
@@ -1072,10 +1066,6 @@
       });
     }
 
-    if (dom.ticketQuickScanBtn) {
-      dom.ticketQuickScanBtn.addEventListener('click', () => dom.forceScanBtn.click());
-    }
-
     dom.pairSelectMobile.addEventListener('change', (e) => selectPair(e.target.value));
 
     dom.timeframeSelector.querySelectorAll('.tf-btn').forEach((btn) => {
@@ -1106,8 +1096,6 @@
       dom.toggleOneClickBtn.classList.toggle('active', state.showOneClick);
       dom.oneClickWidget.classList.toggle('hidden', !state.showOneClick);
     });
-
-    dom.menuScanBtn.addEventListener('click', () => dom.forceScanBtn.click());
 
     // One-Click SELL / BUY on Chart
     dom.oneClickSellBtn.addEventListener('click', () => {
@@ -1178,8 +1166,6 @@
       ChartManager.toggleLines(next);
     });
 
-    dom.zoomInBtn.addEventListener('click', () => ChartManager.zoomIn());
-    dom.zoomOutBtn.addEventListener('click', () => ChartManager.zoomOut());
     dom.fitChartBtn.addEventListener('click', () => ChartManager.fitContent());
 
     // EA / Bot Controls
@@ -1283,9 +1269,7 @@
       setTimeout(() => dom.customSymbolInput.focus(), 40);
     };
     const closeCustomModal = () => dom.customSymbolModal.classList.add('hidden');
-    dom.customPairBtn.addEventListener('click', openCustomModal);
     dom.watchAddBtn.addEventListener('click', openCustomModal);
-    dom.menuAddSymbolBtn.addEventListener('click', openCustomModal);
     dom.closeCustomModalBtn.addEventListener('click', closeCustomModal);
     dom.cancelCustomModalBtn.addEventListener('click', closeCustomModal);
     dom.customSymbolModal.addEventListener('click', (e) => {
