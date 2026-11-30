@@ -1,6 +1,6 @@
 /**
  * app.js
- * Main controller for TRADE-TIME MT5-Pro Scalping Terminal.
+ * Main controller for TRADE-TIME MT5 WebTerminal.
  */
 (function (global) {
   'use strict';
@@ -20,7 +20,7 @@
     riskPercent: 1.0,
     signals: [],
     selectedSignalId: null,
-    toolboxTab: 'ALL', // ALL | OPEN | CLOSED | STATS
+    toolboxTab: 'OPEN', // OPEN | HISTORY | ALL | STATS | JOURNAL
     authMode: 'signin',
     lastAutoEmitByKey: {},
     candles: [],
@@ -28,15 +28,26 @@
     lastEval: null,
     watchQuotes: {},
     prevWatchPrices: {},
+    journal: [],
+    showOneClick: true,
+    showTicketPane: true,
+    crosshairOn: true,
   };
 
   const dom = {};
 
   function cacheDom() {
     const ids = [
+      'menuAddSymbolBtn',
+      'toggleTicketPaneBtn',
+      'toggleOneClickBtn',
+      'menuScanBtn',
       'pairSelectMobile',
       'customPairBtn',
       'watchAddBtn',
+      'mwTabs',
+      'mwQuotesView',
+      'mwDetailsView',
       'marketWatchList',
       'watchActiveSpread',
       'timeframeSelector',
@@ -68,23 +79,43 @@
       'hudV',
       'hudEma9',
       'hudEma21',
+      'navEma9',
+      'navEma21',
+      'navRsi',
+      'navAtr',
+      'toggleCrosshairBtn',
       'toggleEmaBtn',
       'toggleVolBtn',
       'toggleLinesBtn',
+      'zoomInBtn',
+      'zoomOutBtn',
       'fitChartBtn',
       'chartContainer',
       'fallbackChartCanvas',
       'chartLoadingOverlay',
+      'oneClickWidget',
+      'oneClickSellBtn',
+      'oneClickBuyBtn',
+      'ocBidPrice',
+      'ocAskPrice',
+      'ocRiskInput',
+      'ocLotHint',
       'scannerRegimeBadge',
       'scannerSummary',
       'scannerMeterFill',
       'scannerScoreText',
+      'mt5BodyGrid',
+      'rightTicketPane',
       'toolboxTabs',
       'logCountBadge',
       'openCountBadge',
       'closedCountBadge',
+      'journalCountBadge',
       'toolboxTableWrap',
       'toolboxStatsWrap',
+      'toolboxJournalWrap',
+      'journalList',
+      'stripBalance',
       'clearHistoryBtn',
       'tradeLogBody',
       'botStatusDot',
@@ -154,6 +185,36 @@
     });
   }
 
+  function addJournal(source, message) {
+    const time = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    state.journal.unshift({ time, source, message });
+    if (state.journal.length > 80) state.journal.pop();
+    if (dom.journalCountBadge) dom.journalCountBadge.textContent = String(state.journal.length);
+    if (state.toolboxTab === 'JOURNAL') renderJournal();
+  }
+
+  function renderJournal() {
+    if (!dom.journalList) return;
+    if (!state.journal.length) {
+      dom.journalList.innerHTML = '<div class="text-dim">Journal initialized.</div>';
+      return;
+    }
+    dom.journalList.innerHTML = state.journal
+      .map(
+        (j) => `
+      <div class="journal-row">
+        <span class="text-dim">${j.time}</span>
+        <span class="text-blue">${escapeHtml(j.source)}</span>
+        <span>${escapeHtml(j.message)}</span>
+      </div>`
+      )
+      .join('');
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(Config.STORAGE_KEY);
@@ -194,13 +255,13 @@
   function renderDbStatus(status) {
     if (!dom.dbStatusBadge || !dom.dbStatusText) return;
     if (status === 'SYNCED') {
-      dom.dbStatusBadge.className = 'status-chip db synced';
+      dom.dbStatusBadge.className = 'mt5-status-pill db synced';
       dom.dbStatusText.textContent = SupabaseSync.getUser() ? 'CLOUD SYNCED' : 'DB SYNCED';
     } else if (status === 'LOCAL') {
-      dom.dbStatusBadge.className = 'status-chip db local';
+      dom.dbStatusBadge.className = 'mt5-status-pill db local';
       dom.dbStatusText.textContent = 'LOCAL';
     } else {
-      dom.dbStatusBadge.className = 'status-chip db connecting';
+      dom.dbStatusBadge.className = 'mt5-status-pill db connecting';
       dom.dbStatusText.textContent = 'SYNCING';
     }
   }
@@ -209,11 +270,9 @@
     if (!dom.authBtn) return;
     if (user) {
       const email = user.email || 'Trader';
-      const initial = email.charAt(0).toUpperCase();
-      const shortName = email.split('@')[0].slice(0, 12);
       dom.authBtn.classList.add('signed-in');
-      dom.authAvatar.textContent = initial;
-      dom.authBtnLabel.textContent = shortName;
+      dom.authAvatar.textContent = email.charAt(0).toUpperCase();
+      dom.authBtnLabel.textContent = email.split('@')[0].slice(0, 12);
       dom.authSignedInView.classList.remove('hidden');
       dom.authForm.classList.add('hidden');
       dom.authUserEmail.textContent = email;
@@ -239,10 +298,20 @@
     return Config.TIMEFRAMES[state.timeframe] || Config.TIMEFRAMES['1m'];
   }
 
+  function getBidAsk(price, pairCfg) {
+    const halfSpread = Math.max(
+      price * pairCfg.baseVol * 0.04,
+      Math.pow(10, -pairCfg.decimals)
+    );
+    return {
+      bid: price - halfSpread,
+      ask: price + halfSpread,
+      spread: halfSpread * 2,
+    };
+  }
+
   function renderPairControls() {
     const allPairs = getAllPairs();
-
-    // Mobile dropdown
     dom.pairSelectMobile.innerHTML = '';
     allPairs.forEach((p) => {
       const opt = document.createElement('option');
@@ -251,8 +320,6 @@
       if (p.symbol === state.pairSymbol) opt.selected = true;
       dom.pairSelectMobile.appendChild(opt);
     });
-
-    // MT5 Market Watch Panel
     renderMarketWatch();
   }
 
@@ -271,6 +338,7 @@
       const dirClass = prevP != null && priceVal > prevP ? 'up' : prevP != null && priceVal < prevP ? 'down' : '';
       state.prevWatchPrices[p.symbol] = priceVal;
 
+      const { bid, ask } = getBidAsk(priceVal, p);
       const chg = quote?.changePct ?? 0;
       const chgCls = chg > 0 ? 'text-green' : chg < 0 ? 'text-red' : 'text-dim';
 
@@ -280,11 +348,12 @@
       row.setAttribute('aria-selected', String(p.symbol === state.pairSymbol));
 
       row.innerHTML = `
-        <div class="watch-sym-col">
+        <div>
           <span class="watch-sym-name">${escapeHtml(p.symbol)}</span>
           <span class="watch-sym-class">${escapeHtml(p.assetClass)}</span>
         </div>
-        <span class="watch-price-col mono ${dirClass}">${Config.formatPrice(priceVal, p.decimals)}</span>
+        <span class="watch-price-col ${dirClass}">${Config.formatPrice(bid, p.decimals)}</span>
+        <span class="watch-price-col ${dirClass}">${Config.formatPrice(ask, p.decimals)}</span>
         <span class="watch-chg-col ${chgCls}">${chg >= 0 ? '+' : ''}${Number(chg).toFixed(2)}%</span>
       `;
       row.addEventListener('click', () => selectPair(p.symbol));
@@ -294,11 +363,12 @@
     dom.marketWatchList.innerHTML = '';
     dom.marketWatchList.appendChild(frag);
 
-    // Update spread estimate for active pair
     const activeCfg = getActivePairConfig();
     const activeP = state.lastPrice || activeCfg.basePrice;
-    const spreadPts = Math.max(activeP * activeCfg.baseVol * 0.08, Math.pow(10, -activeCfg.decimals) * 2);
-    dom.watchActiveSpread.textContent = `Spread: ${Config.formatPrice(spreadPts, activeCfg.decimals)}`;
+    const { bid, ask, spread } = getBidAsk(activeP, activeCfg);
+    dom.watchActiveSpread.textContent = `Spread: ${Config.formatPrice(spread, activeCfg.decimals)}`;
+    dom.ocBidPrice.textContent = Config.formatPrice(bid, activeCfg.decimals);
+    dom.ocAskPrice.textContent = Config.formatPrice(ask, activeCfg.decimals);
   }
 
   function renderTimeframeControls() {
@@ -310,11 +380,11 @@
   function renderBotControls() {
     dom.botMasterBtn.classList.toggle('active', state.botActive);
     dom.botMasterBtn.setAttribute('aria-pressed', String(state.botActive));
-    dom.botMasterLabel.textContent = state.botActive ? 'Bot Active' : 'Paused';
+    dom.botMasterLabel.textContent = state.botActive ? 'EA ON' : 'EA OFF';
     dom.botStatusDot.classList.toggle('active', state.botActive);
     dom.botSubStatus.textContent = state.botActive
-      ? 'Scanning live bars'
-      : 'Paused · manual scan only';
+      ? 'Expert Advisor scanning live bars...'
+      : 'EA paused · manual One-Click active';
 
     dom.autoSignalToggle.checked = state.autoSignal;
     dom.confThresholdSlider.value = String(state.minConfidence);
@@ -330,6 +400,11 @@
   function renderRiskInputs() {
     dom.accountBalanceInput.value = String(state.balance);
     dom.riskPercentInput.value = String(state.riskPercent);
+    dom.ocRiskInput.value = String(state.riskPercent);
+    dom.stripBalance.textContent = `$${state.balance.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
     document.querySelectorAll('.preset-btn').forEach((btn) => {
       btn.classList.toggle('active', parseFloat(btn.dataset.risk) === state.riskPercent);
     });
@@ -351,6 +426,7 @@
     saveState();
 
     renderPairControls();
+    addJournal('Chart', `Switched symbol to ${resolved.symbol} (${state.timeframe})`);
     await loadMarketFeed();
   }
 
@@ -359,6 +435,7 @@
     state.timeframe = tf;
     saveState();
     renderTimeframeControls();
+    addJournal('Chart', `Timeframe changed to ${tf}`);
     await loadMarketFeed();
   }
 
@@ -367,7 +444,7 @@
     const tfCfg = getActiveTfConfig();
 
     dom.tickerSymbol.textContent = pairCfg.symbol;
-    dom.hudPairLabel.textContent = `${pairCfg.symbol} · ${tfCfg.key}`;
+    dom.hudPairLabel.textContent = `${pairCfg.symbol}, ${tfCfg.key}`;
     dom.tickerAssetTag.textContent = pairCfg.assetClass;
     dom.tickerTfTag.textContent = tfCfg.key;
     dom.emptyScanPair.textContent = pairCfg.symbol;
@@ -379,12 +456,13 @@
 
   function onFeedStatus(mode, label) {
     if (mode === 'LIVE') {
-      dom.feedStatusBadge.className = 'status-chip live';
+      dom.feedStatusBadge.className = 'mt5-status-pill live';
       dom.feedStatusText.textContent = label || 'LIVE STREAM';
     } else {
-      dom.feedStatusBadge.className = 'status-chip simulated';
+      dom.feedStatusBadge.className = 'mt5-status-pill simulated';
       dom.feedStatusText.textContent = label || 'SIMULATED';
     }
+    addJournal('Network', `${state.pairSymbol} feed connected (${label || mode})`);
   }
 
   function onHistoryLoaded(candles) {
@@ -429,6 +507,7 @@
       transitions.forEach(({ signal, newStatus }) => {
         SupabaseSync?.upsertSignal(signal);
         Sound.playOutcome(newStatus);
+        addJournal('Order', `${signal.pair} #${signal.id.slice(-4)} -> ${newStatus} (${formatR(signal.resultR)})`);
         const type =
           newStatus === 'TP2 HIT' ? 'gold' : newStatus === 'TP1 HIT' ? 'buy' : 'sell';
         showToast(
@@ -472,7 +551,7 @@
     const chgPct = ((currPrice - firstOpen) / Math.max(firstOpen, 1e-9)) * 100;
 
     dom.priceChangePct.textContent = `${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%`;
-    dom.priceChangePct.className = `chg-badge ${chgPct > 0.005 ? 'up' : chgPct < -0.005 ? 'down' : 'neutral'}`;
+    dom.priceChangePct.className = `tb-chg ${chgPct > 0.005 ? 'up' : chgPct < -0.005 ? 'down' : 'neutral'}`;
 
     dom.metricHigh.textContent = Config.formatPrice(sesHigh, dec);
     dom.metricLow.textContent = Config.formatPrice(sesLow, dec);
@@ -481,12 +560,23 @@
     if (bundle) {
       const atr = bundle.latest.atr;
       const rsi = bundle.latest.rsi;
-      dom.metricAtr.textContent = atr != null ? Config.formatPrice(atr, dec) : '--';
+      const e9 = bundle.latest.ema9;
+      const e21 = bundle.latest.ema21;
+
+      const atrStr = atr != null ? Config.formatPrice(atr, dec) : '--';
+      dom.metricAtr.textContent = atrStr;
+      dom.navAtr.textContent = atrStr;
+      dom.navEma9.textContent = e9 != null ? Config.formatPrice(e9, dec) : '--';
+      dom.navEma21.textContent = e21 != null ? Config.formatPrice(e21, dec) : '--';
+
       if (rsi != null) {
         dom.metricRsi.textContent = rsi.toFixed(1);
-        dom.metricRsi.className = `mono ${rsi >= 68 ? 'text-red' : rsi <= 32 ? 'text-green' : ''}`;
+        dom.navRsi.textContent = rsi.toFixed(1);
+        const rsiCls = `mono ${rsi >= 68 ? 'text-red' : rsi <= 32 ? 'text-green' : ''}`;
+        dom.metricRsi.className = rsiCls;
+        dom.navRsi.className = rsiCls;
       }
-      updateHudValues(latestCandle, bundle.latest.ema9, bundle.latest.ema21);
+      updateHudValues(latestCandle, e9, e21);
     } else {
       updateHudValues(latestCandle, null, null);
     }
@@ -518,7 +608,7 @@
 
     if (!result.ready) {
       dom.scannerRegimeBadge.textContent = 'WARMUP';
-      dom.scannerRegimeBadge.className = 'regime-pill neutral';
+      dom.scannerRegimeBadge.className = 'regime-tag neutral';
       dom.scannerSummary.textContent = result.summary;
       dom.scannerMeterFill.style.width = '0%';
       dom.scannerScoreText.textContent = '--%';
@@ -526,7 +616,7 @@
     }
 
     dom.scannerRegimeBadge.textContent = result.regime;
-    dom.scannerRegimeBadge.className = `regime-pill ${
+    dom.scannerRegimeBadge.className = `regime-tag ${
       result.regime === 'BULL' ? 'bull' : result.regime === 'BEAR' ? 'bear' : 'neutral'
     }`;
     dom.scannerSummary.textContent = result.summary;
@@ -571,6 +661,11 @@
     ChartManager.setSignals(state.signals);
     ChartManager.highlightSignal(signal, false);
 
+    addJournal(
+      signal.isForced ? 'Manual' : 'EA Bot',
+      `${signal.side} ${signal.pair} (${signal.timeframe}) @ ${Config.formatPrice(signal.entry, signal.decimals)} | SL ${Config.formatPrice(signal.sl, signal.decimals)} | TP1 ${Config.formatPrice(signal.tp1, signal.decimals)}`
+    );
+
     renderActiveSignalCard();
     renderTradeLog();
     renderSessionStats();
@@ -578,7 +673,7 @@
 
     showToast(
       `${signal.side} ${signal.pair} · ${signal.timeframe}`,
-      `Conf ${signal.confidence}% · Entry ${Config.formatPrice(signal.entry, signal.decimals)}`,
+      `Entry ${Config.formatPrice(signal.entry, signal.decimals)} · Conf ${signal.confidence}%`,
       signal.side === 'BUY' ? 'buy' : 'sell'
     );
   }
@@ -598,7 +693,7 @@
       dom.activeSignalContent.classList.add('hidden');
       dom.selectedSignalHint.classList.add('hidden');
       dom.jumpLatestBtn.classList.add('hidden');
-      dom.signalCardTitle.textContent = 'Active Order Ticket';
+      dom.signalCardTitle.textContent = 'Order Ticket';
       return;
     }
 
@@ -609,10 +704,10 @@
     const isPinnedOlder = Boolean(state.selectedSignalId && state.selectedSignalId !== latestId);
     dom.selectedSignalHint.classList.toggle('hidden', !isPinnedOlder);
     dom.jumpLatestBtn.classList.toggle('hidden', !isPinnedOlder);
-    dom.signalCardTitle.textContent = isPinnedOlder ? 'Selected Ticket' : 'Active Order Ticket';
+    dom.signalCardTitle.textContent = isPinnedOlder ? 'Selected Ticket' : 'Order Ticket';
 
-    dom.sigDirectionBadge.textContent = sig.side === 'BUY' ? 'BUY' : 'SELL';
-    dom.sigDirectionBadge.className = `side-badge ${sig.side === 'BUY' ? 'buy' : 'sell'}`;
+    dom.sigDirectionBadge.textContent = sig.side;
+    dom.sigDirectionBadge.className = `side-pill ${sig.side === 'BUY' ? 'buy' : 'sell'}`;
 
     dom.sigPairTf.textContent = `${sig.pair} · ${sig.timeframe}`;
     dom.sigTime.textContent = new Date(sig.createdAt).toLocaleTimeString([], {
@@ -631,7 +726,7 @@
             ? 'sl'
             : 'open';
     dom.sigStatusBadge.textContent = sig.status;
-    dom.sigStatusBadge.className = `status-badge ${statusClass}`;
+    dom.sigStatusBadge.className = `status-pill ${statusClass}`;
     dom.sigRR.textContent = `R:R 1:${sig.rr1} / 1:${sig.rr2}`;
 
     const dec = sig.decimals ?? 2;
@@ -683,6 +778,7 @@
       dom.calcStopDist.textContent = '--';
       dom.calcPositionSize.textContent = '--';
       dom.calcTargetProfit.textContent = '--';
+      dom.ocLotHint.textContent = '--';
       return;
     }
 
@@ -696,16 +792,20 @@
       if (pairCfg.assetClass === 'FOREX') {
         const lots = units / pairCfg.contractSize;
         dom.calcPositionSize.textContent = `${lots.toFixed(2)} Lots (${Math.round(units).toLocaleString()} u)`;
+        dom.ocLotHint.textContent = `${lots.toFixed(2)} Lot`;
       } else if (pairCfg.assetClass === 'GOLD') {
         const lots = units / pairCfg.contractSize;
         dom.calcPositionSize.textContent = `${units.toFixed(2)} oz (${lots.toFixed(2)} Lots)`;
+        dom.ocLotHint.textContent = `${units.toFixed(2)} oz`;
       } else {
         const unitStr = units >= 100 ? units.toFixed(1) : units >= 1 ? units.toFixed(3) : units.toFixed(4);
         const notional = units * entryPrice;
         dom.calcPositionSize.textContent = `${unitStr} ${pairCfg.unitLabel} ($${Math.round(notional).toLocaleString()})`;
+        dom.ocLotHint.textContent = `${unitStr} ${pairCfg.unitLabel}`;
       }
     } else {
       dom.calcPositionSize.textContent = '--';
+      dom.ocLotHint.textContent = '--';
     }
 
     dom.calcTargetProfit.textContent = `+$${(riskUsd * rr1).toFixed(0)} / +$${(riskUsd * rr2).toFixed(0)}`;
@@ -760,25 +860,32 @@
     dom.openCountBadge.textContent = String(openCount);
     dom.closedCountBadge.textContent = String(closedCount);
 
-    const isStatsTab = state.toolboxTab === 'STATS';
-    dom.toolboxTableWrap.classList.toggle('hidden', isStatsTab);
-    dom.toolboxStatsWrap.classList.toggle('hidden', !isStatsTab);
-    if (isStatsTab) return;
+    const isStats = state.toolboxTab === 'STATS';
+    const isJournal = state.toolboxTab === 'JOURNAL';
+    dom.toolboxTableWrap.classList.toggle('hidden', isStats || isJournal);
+    dom.toolboxStatsWrap.classList.toggle('hidden', !isStats);
+    dom.toolboxJournalWrap.classList.toggle('hidden', !isJournal);
+
+    if (isStats) return;
+    if (isJournal) {
+      renderJournal();
+      return;
+    }
 
     const filtered = state.signals.filter((s) => {
       if (state.toolboxTab === 'OPEN') return !s.finalized;
-      if (state.toolboxTab === 'CLOSED') return s.finalized;
+      if (state.toolboxTab === 'HISTORY') return s.finalized;
       return true;
     });
 
     if (filtered.length === 0) {
       dom.tradeLogBody.innerHTML = `
         <tr class="empty-row">
-          <td colspan="11">
+          <td colspan="12">
             ${
               state.signals.length === 0
-                ? 'No signals yet. Click <strong>Scan Market / Test Signal</strong> or enable Auto-Signal Mode.'
-                : 'No trades in this Toolbox tab.'
+                ? 'No orders yet. Click <strong>BUY / SELL</strong> One-Click on chart or <strong>New Order / AI Scan</strong>.'
+                : 'No orders in this Toolbox tab.'
             }
           </td>
         </tr>`;
@@ -816,15 +923,16 @@
 
       tr.innerHTML = `
         <td>${timeStr}</td>
+        <td class="text-dim">#${escapeHtml(sig.id.slice(-5))}</td>
         <td><strong>${escapeHtml(sig.pair)}</strong></td>
-        <td><span class="tag-pill blue">${escapeHtml(sig.timeframe)}</span></td>
-        <td><span class="side-badge ${sig.side === 'BUY' ? 'buy' : 'sell'}">${sig.side}</span></td>
+        <td><span class="mt5-tag blue">${escapeHtml(sig.timeframe)}</span></td>
+        <td><span class="side-pill ${sig.side === 'BUY' ? 'buy' : 'sell'}">${sig.side}</span></td>
         <td class="text-gold">${sig.confidence}%</td>
         <td>${Config.formatPrice(sig.entry, dec)}</td>
         <td class="text-red">${Config.formatPrice(sig.sl, dec)}</td>
         <td class="text-green">${Config.formatPrice(sig.tp1, dec)}</td>
         <td class="text-gold">${Config.formatPrice(sig.tp2, dec)}</td>
-        <td><span class="status-badge ${statusCls}">${sig.status}</span></td>
+        <td><span class="status-pill ${statusCls}">${sig.status}</span></td>
         <td class="text-right">${resultHtml}</td>
       `;
 
@@ -916,11 +1024,82 @@
       btn.addEventListener('click', () => selectTimeframe(btn.dataset.tf));
     });
 
+    // Market Watch sub-tabs (Symbols | Details)
+    dom.mwTabs.querySelectorAll('.mw-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dom.mwTabs.querySelectorAll('.mw-tab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const mode = btn.dataset.mw;
+        dom.mwQuotesView.classList.toggle('hidden', mode !== 'quotes');
+        dom.mwDetailsView.classList.toggle('hidden', mode !== 'details');
+      });
+    });
+
+    // Top Menu Buttons
+    dom.toggleTicketPaneBtn.addEventListener('click', () => {
+      state.showTicketPane = !state.showTicketPane;
+      dom.toggleTicketPaneBtn.classList.toggle('active', state.showTicketPane);
+      dom.mt5BodyGrid.classList.toggle('ticket-collapsed', !state.showTicketPane);
+      ChartManager.resize();
+    });
+
+    dom.toggleOneClickBtn.addEventListener('click', () => {
+      state.showOneClick = !state.showOneClick;
+      dom.toggleOneClickBtn.classList.toggle('active', state.showOneClick);
+      dom.oneClickWidget.classList.toggle('hidden', !state.showOneClick);
+    });
+
+    dom.menuScanBtn.addEventListener('click', () => dom.forceScanBtn.click());
+
+    // One-Click SELL / BUY on Chart
+    dom.oneClickSellBtn.addEventListener('click', () => {
+      if (!state.candles.length) return;
+      const sig = SignalEngine.createManualOrder(
+        state.candles,
+        getActivePairConfig(),
+        getActiveTfConfig(),
+        'SELL'
+      );
+      if (sig) emitSignal(sig);
+    });
+
+    dom.oneClickBuyBtn.addEventListener('click', () => {
+      if (!state.candles.length) return;
+      const sig = SignalEngine.createManualOrder(
+        state.candles,
+        getActivePairConfig(),
+        getActiveTfConfig(),
+        'BUY'
+      );
+      if (sig) emitSignal(sig);
+    });
+
+    dom.ocRiskInput.addEventListener('input', () => {
+      const val = parseFloat(dom.ocRiskInput.value);
+      if (val > 0) {
+        state.riskPercent = val;
+        saveState();
+        dom.riskPercentInput.value = String(val);
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+          btn.classList.toggle('active', parseFloat(btn.dataset.risk) === state.riskPercent);
+        });
+        updateRiskCalculator();
+      }
+    });
+
+    // Sound toggle
     dom.soundToggleBtn.addEventListener('click', () => {
       state.soundEnabled = !state.soundEnabled;
       saveState();
       renderBotControls();
       if (state.soundEnabled) Sound.playOutcome('TP1 HIT');
+    });
+
+    // MT5 Toolbar Chart Actions
+    dom.toggleCrosshairBtn.addEventListener('click', () => {
+      state.crosshairOn = !state.crosshairOn;
+      dom.toggleCrosshairBtn.classList.toggle('active', state.crosshairOn);
+      ChartManager.toggleCrosshair(state.crosshairOn);
     });
 
     dom.toggleEmaBtn.addEventListener('click', () => {
@@ -941,14 +1120,18 @@
       ChartManager.toggleLines(next);
     });
 
+    dom.zoomInBtn.addEventListener('click', () => ChartManager.zoomIn());
+    dom.zoomOutBtn.addEventListener('click', () => ChartManager.zoomOut());
     dom.fitChartBtn.addEventListener('click', () => ChartManager.fitContent());
 
+    // EA / Bot Controls
     dom.botMasterBtn.addEventListener('click', () => {
       state.botActive = !state.botActive;
       saveState();
       renderBotControls();
+      addJournal('EA Bot', state.botActive ? 'Expert Advisor enabled' : 'Expert Advisor paused');
       showToast(
-        state.botActive ? 'Bot Activated' : 'Bot Paused',
+        state.botActive ? 'EA Activated' : 'EA Paused',
         state.botActive ? 'Monitoring live confluence.' : 'Auto-signals paused.',
         state.botActive ? 'info' : 'gold'
       );
@@ -982,6 +1165,10 @@
       if (val > 0) {
         state.balance = val;
         saveState();
+        dom.stripBalance.textContent = `$${val.toLocaleString(undefined, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`;
       }
       updateRiskCalculator();
     });
@@ -1027,10 +1214,11 @@
       renderTradeLog();
       renderSessionStats();
       updateRiskCalculator();
+      addJournal('Toolbox', 'Trade history cleared');
       showToast('Toolbox Cleared', 'All orders and session stats reset.', 'info');
     });
 
-    // Custom Symbol Modal (both ribbon + watch '+' button)
+    // Custom Symbol Modal
     const openCustomModal = () => {
       dom.customSymbolModal.classList.remove('hidden');
       dom.customSymbolInput.value = '';
@@ -1039,6 +1227,7 @@
     const closeCustomModal = () => dom.customSymbolModal.classList.add('hidden');
     dom.customPairBtn.addEventListener('click', openCustomModal);
     dom.watchAddBtn.addEventListener('click', openCustomModal);
+    dom.menuAddSymbolBtn.addEventListener('click', openCustomModal);
     dom.closeCustomModalBtn.addEventListener('click', closeCustomModal);
     dom.cancelCustomModalBtn.addEventListener('click', closeCustomModal);
     dom.customSymbolModal.addEventListener('click', (e) => {
@@ -1104,9 +1293,11 @@
             dom.authSubmitBtn.disabled = false;
             return;
           }
+          addJournal('Auth', `Created & signed in as ${email}`);
           showToast('Account Created', `Signed in as ${email}`, 'gold');
         } else {
           await SupabaseSync.signIn(email, password);
+          addJournal('Auth', `Signed in as ${email}`);
           showToast('Signed In', `Syncing trades for ${email}`, 'info');
         }
 
@@ -1138,6 +1329,7 @@
       renderActiveSignalCard();
       ChartManager.setSignals(state.signals);
       ChartManager.highlightSignal(getDisplaySignal(), false);
+      addJournal('Auth', 'Signed out to guest mode');
       showToast('Signed Out', 'Switched back to guest workspace.', 'info');
     });
   }
@@ -1210,6 +1402,7 @@
   async function init() {
     cacheDom();
     loadState();
+    addJournal('Terminal', 'TradeTime MT5 WebTerminal initialized');
 
     SupabaseSync.setStatusCallback(renderDbStatus);
     SupabaseSync.setAuthCallback(renderAuthUI);

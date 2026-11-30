@@ -443,6 +443,35 @@
       }
     }
 
+    zoomIn() {
+      if (!this.useFallback && this.chart) {
+        const ts = this.chart.timeScale();
+        const curr = ts.options().barSpacing || 8;
+        ts.applyOptions({ barSpacing: Math.min(28, curr * 1.25) });
+      }
+    }
+
+    zoomOut() {
+      if (!this.useFallback && this.chart) {
+        const ts = this.chart.timeScale();
+        const curr = ts.options().barSpacing || 8;
+        ts.applyOptions({ barSpacing: Math.max(3, curr * 0.8) });
+      }
+    }
+
+    toggleCrosshair(enabled) {
+      if (!this.useFallback && this.chart) {
+        const LWC = global.LightweightCharts;
+        this.chart.applyOptions({
+          crosshair: {
+            mode: enabled
+              ? LWC.CrosshairMode ? LWC.CrosshairMode.Normal : 0
+              : LWC.CrosshairMode ? LWC.CrosshairMode.Hidden : 2,
+          },
+        });
+      }
+    }
+
     /**
      * Full-featured high-DPI HTML5 Canvas Fallback Renderer
      * Renders candlesticks, volume, EMAs, signal arrows, and Entry/TP1/TP2/SL lines.

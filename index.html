@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>TRADE-TIME // MT5 Pro Scalping Terminal</title>
+  <title>TradeTime MT5 — Scalping WebTerminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="styles.css" />
@@ -19,64 +19,43 @@
   </script>
 </head>
 <body>
-  <div id="app" class="mt5-shell">
-    <!-- TOP MT5 TOOLBAR RIBBON -->
-    <header class="mt5-ribbon">
-      <div class="ribbon-left">
+  <div id="app" class="mt5-terminal">
+    <!-- ROW 1: MT5 TOP TITLE & MENU BAR -->
+    <header class="mt5-menubar">
+      <div class="menubar-left">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
               <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
-          <div class="brand-copy">
-            <span class="brand-title">TradeTime</span>
-            <span class="brand-badge">MT5 PRO</span>
-          </div>
+          <span class="brand-name">TradeTime</span>
+          <span class="brand-ver">MT5</span>
         </div>
 
-        <div class="ribbon-sep"></div>
+        <nav class="mt5-menu-items hide-sm" aria-label="Terminal Menu">
+          <button type="button" class="menu-item-btn" id="menuAddSymbolBtn">File ▾ <small>Add Symbol</small></button>
+          <button type="button" class="menu-item-btn active" id="toggleTicketPaneBtn">View ▾ <small>Order Ticket</small></button>
+          <button type="button" class="menu-item-btn active" id="toggleOneClickBtn">Charts ▾ <small>One-Click</small></button>
+          <button type="button" class="menu-item-btn" id="menuScanBtn">Tools ▾ <small>AI Scan</small></button>
+        </nav>
 
-        <!-- Mobile Pair Select + Add Custom -->
-        <div class="mobile-pair-controls">
-          <select id="pairSelectMobile" class="pair-select-mobile" aria-label="Select trading pair"></select>
-          <button id="customPairBtn" type="button" class="ribbon-btn" title="Add custom symbol">
-            <span>+ Symbol</span>
-          </button>
-        </div>
-
-        <!-- MT5 Timeframes Ribbon -->
-        <div class="tf-ribbon" id="timeframeSelector" role="tablist" aria-label="Timeframes">
-          <button type="button" class="tf-btn active" data-tf="1m">M1</button>
-          <button type="button" class="tf-btn" data-tf="5m">M5</button>
-          <button type="button" class="tf-btn" data-tf="15m">M15</button>
-          <button type="button" class="tf-btn" data-tf="1H">H1</button>
-          <button type="button" class="tf-btn" data-tf="4H">H4</button>
-        </div>
-
-        <div class="ribbon-sep hide-sm"></div>
-
-        <!-- MT5 Chart Tools Ribbon -->
-        <div class="tools-ribbon hide-sm">
-          <button type="button" id="toggleEmaBtn" class="tool-btn active" title="EMA 9 / 21">EMA</button>
-          <button type="button" id="toggleVolBtn" class="tool-btn active" title="Volume">Vol</button>
-          <button type="button" id="toggleLinesBtn" class="tool-btn active" title="Entry / TP / SL Lines">Levels</button>
-          <button type="button" id="fitChartBtn" class="tool-btn" title="Fit Chart">Fit</button>
-        </div>
+        <!-- Mobile Pair Switcher -->
+        <select id="pairSelectMobile" class="pair-select-mobile" aria-label="Select pair"></select>
       </div>
 
-      <div class="ribbon-right">
-        <div id="feedStatusBadge" class="status-chip simulated" title="Data Feed">
+      <div class="menubar-right">
+        <div id="feedStatusBadge" class="mt5-status-pill simulated" title="Market Feed">
           <span class="live-dot"></span>
           <span id="feedStatusText">SIMULATED</span>
         </div>
 
-        <div id="dbStatusBadge" class="status-chip db connecting" title="Supabase Sync">
+        <div id="dbStatusBadge" class="mt5-status-pill db connecting" title="Supabase Sync">
           <span class="db-dot"></span>
           <span id="dbStatusText">SYNCING</span>
         </div>
 
-        <button id="soundToggleBtn" type="button" class="icon-btn active" aria-pressed="true" title="Sound Alerts">
+        <button id="soundToggleBtn" type="button" class="mt5-icon-pill active" aria-pressed="true" title="Toggle Sound">
           <svg id="soundIconOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M11 5L6 9H2v6h4l5 4V5z" />
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
@@ -88,95 +67,215 @@
           </svg>
         </button>
 
-        <button id="authBtn" type="button" class="btn-account" title="Account & Cloud Sync">
-          <span class="account-avatar" id="authAvatar">G</span>
+        <button id="authBtn" type="button" class="mt5-account-btn" title="Account & Cloud Sync">
+          <span class="acc-dot" id="authAvatar">G</span>
           <span id="authBtnLabel">Sign In</span>
         </button>
       </div>
     </header>
 
-    <!-- MT5 3-PANE WORKSPACE -->
-    <div class="mt5-workspace">
-      <!-- LEFT PANE: MT5 MARKET WATCH -->
-      <aside class="pane mt5-market-watch" aria-label="Market Watch">
-        <div class="pane-header">
-          <div class="pane-title-wrap">
-            <span class="pane-title">Market Watch</span>
-            <span class="pane-sub" id="watchClock">LIVE</span>
+    <!-- ROW 2: MT5 ICON TOOLBAR & TIMEFRAMES -->
+    <div class="mt5-toolbar">
+      <div class="toolbar-group">
+        <button type="button" id="forceScanBtn" class="mt5-new-order-btn" title="Force Scan / Generate Signal Ticket">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+          </svg>
+          <span>New Order / AI Scan</span>
+        </button>
+
+        <button type="button" id="customPairBtn" class="tb-icon-btn" title="Add Custom Symbol">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M21 21l-4.35-4.35" />
+          </svg>
+          <span class="hide-xs">Symbols</span>
+        </button>
+      </div>
+
+      <div class="tb-divider"></div>
+
+      <!-- MT5 Chart Action Icons -->
+      <div class="toolbar-group">
+        <button type="button" id="toggleCrosshairBtn" class="tb-icon-btn active" title="Crosshair">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2v20M2 12h20" />
+          </svg>
+        </button>
+        <button type="button" id="toggleEmaBtn" class="tb-icon-btn active" title="EMA 9 / 21">
+          <span class="tb-mono-lbl">f(x)</span>
+        </button>
+        <button type="button" id="toggleVolBtn" class="tb-icon-btn active" title="Volume">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M5 20v-6M10 20V8M15 20v-9M20 20V4" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button type="button" id="toggleLinesBtn" class="tb-icon-btn active" title="TP / SL Price Lines">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 6h18M3 12h18M3 18h18" stroke-dasharray="3 2" />
+          </svg>
+        </button>
+        <button type="button" id="zoomInBtn" class="tb-icon-btn" title="Zoom In">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M11 8v6M8 11h6M21 21l-4.35-4.35" />
+          </svg>
+        </button>
+        <button type="button" id="zoomOutBtn" class="tb-icon-btn" title="Zoom Out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M8 11h6M21 21l-4.35-4.35" />
+          </svg>
+        </button>
+        <button type="button" id="fitChartBtn" class="tb-icon-btn" title="Fit / Auto-Scroll">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="tb-divider"></div>
+
+      <!-- MT5 Timeframes -->
+      <div class="tf-strip" id="timeframeSelector" role="tablist" aria-label="Timeframes">
+        <button type="button" class="tf-btn active" data-tf="1m">M1</button>
+        <button type="button" class="tf-btn" data-tf="5m">M5</button>
+        <button type="button" class="tf-btn" data-tf="15m">M15</button>
+        <button type="button" class="tf-btn" data-tf="1H">H1</button>
+        <button type="button" class="tf-btn" data-tf="4H">H4</button>
+      </div>
+
+      <!-- Live Active Ticker on Right of Toolbar -->
+      <div class="toolbar-ticker">
+        <span id="tickerSymbol" class="tb-sym mono">BTC/USDT</span>
+        <span id="tickerAssetTag" class="mt5-tag blue">CRYPTO</span>
+        <span id="tickerTfTag" class="mt5-tag gold">1m</span>
+        <span id="livePrice" class="tb-price mono">--</span>
+        <span id="priceChangePct" class="tb-chg neutral">0.00%</span>
+        <span class="tb-close-wrap hide-sm">Close <strong id="candleCountdown" class="mono text-blue">00:00</strong></span>
+      </div>
+    </div>
+
+    <!-- MAIN MT5 BODY GRID (LEFT DOCK + CHART + RIGHT TICKET) -->
+    <div class="mt5-body" id="mt5BodyGrid">
+      <!-- LEFT DOCK: MARKET WATCH + NAVIGATOR -->
+      <aside class="mt5-left-dock" aria-label="Market Watch and Navigator">
+        <!-- 1. Market Watch -->
+        <section class="mt5-panel market-watch-panel">
+          <div class="mt5-panel-bar">
+            <span class="panel-cap">Market Watch</span>
+            <div class="panel-bar-actions">
+              <span id="watchActiveSpread" class="mono spread-badge">Spread: --</span>
+              <button type="button" id="watchAddBtn" class="mini-sq-btn" title="Add Symbol">+</button>
+            </div>
           </div>
-          <button type="button" id="watchAddBtn" class="pane-mini-btn" title="Add Custom Symbol">+</button>
-        </div>
 
-        <div class="watch-cols-head">
-          <span>Symbol</span>
-          <span>Bid / Price</span>
-          <span class="text-right">24h</span>
-        </div>
+          <div class="mw-subtabs" id="mwTabs">
+            <button type="button" class="mw-tab active" data-mw="quotes">Symbols</button>
+            <button type="button" class="mw-tab" data-mw="details">Details</button>
+          </div>
 
-        <div id="marketWatchList" class="watch-list" role="listbox" aria-label="Market Symbols">
-          <!-- Populated dynamically by app.js -->
-        </div>
+          <div id="mwQuotesView" class="mw-quotes-wrap">
+            <div class="mw-head">
+              <span>Symbol</span>
+              <span class="text-right">Bid</span>
+              <span class="text-right">Ask</span>
+              <span class="text-right">24h</span>
+            </div>
+            <div id="marketWatchList" class="mw-list" role="listbox"></div>
+          </div>
 
-        <div class="watch-footer">
-          <span class="watch-hint">Click symbol to load chart</span>
-          <span id="watchActiveSpread" class="mono text-gold">Spread: --</span>
-        </div>
+          <div id="mwDetailsView" class="mw-details-wrap hidden">
+            <div class="detail-kv"><span>Session High</span><strong id="metricHigh" class="mono">--</strong></div>
+            <div class="detail-kv"><span>Session Low</span><strong id="metricLow" class="mono">--</strong></div>
+            <div class="detail-kv"><span>ATR (14)</span><strong id="metricAtr" class="mono text-gold">--</strong></div>
+            <div class="detail-kv"><span>RSI (14)</span><strong id="metricRsi" class="mono">--</strong></div>
+          </div>
+        </section>
+
+        <!-- 2. MT5 Navigator Tree -->
+        <section class="mt5-panel navigator-panel">
+          <div class="mt5-panel-bar">
+            <span class="panel-cap">Navigator</span>
+            <button type="button" id="botMasterBtn" class="ea-badge active" aria-pressed="true">
+              <span id="botStatusDot" class="ea-dot active"></span>
+              <span id="botMasterLabel">EA ON</span>
+            </button>
+          </div>
+
+          <div class="nav-tree">
+            <div class="tree-group">
+              <div class="tree-folder">▾ Expert Advisors</div>
+              <div class="tree-leaf active-ea">
+                <div class="ea-row">
+                  <span class="ea-name">⚡ TradeTime_ScalpBot</span>
+                  <label class="mini-check">
+                    <input type="checkbox" id="autoSignalToggle" checked />
+                    <span>Auto</span>
+                  </label>
+                </div>
+                <div class="ea-slider-box">
+                  <div class="ea-slider-lbl">
+                    <span>Min Confidence</span>
+                    <strong id="confThresholdValue" class="mono text-gold">72%</strong>
+                  </div>
+                  <input type="range" id="confThresholdSlider" min="65" max="95" step="1" value="72" class="mt5-range" />
+                </div>
+                <div class="ea-status-line" id="botSubStatus">Scanning live bars...</div>
+              </div>
+            </div>
+
+            <div class="tree-group">
+              <div class="tree-folder">▾ Indicators (Live)</div>
+              <div class="tree-ind-row"><span>Moving Average (9)</span><strong id="navEma9" class="mono text-blue">--</strong></div>
+              <div class="tree-ind-row"><span>Moving Average (21)</span><strong id="navEma21" class="mono text-gold">--</strong></div>
+              <div class="tree-ind-row"><span>RSI (14)</span><strong id="navRsi" class="mono">--</strong></div>
+              <div class="tree-ind-row"><span>ATR (14)</span><strong id="navAtr" class="mono">--</strong></div>
+            </div>
+          </div>
+        </section>
       </aside>
 
-      <!-- CENTER PANE: MT5 CHART WINDOW -->
-      <main class="pane mt5-chart-pane" aria-label="Chart Window">
-        <!-- Chart Top Quote & Quick Scan Strip -->
-        <div class="chart-quote-bar">
-          <div class="quote-left">
-            <div class="symbol-stack">
-              <div class="symbol-title-row">
-                <h1 id="tickerSymbol" class="chart-symbol">BTC/USDT</h1>
-                <span id="tickerAssetTag" class="tag-pill blue">CRYPTO</span>
-                <span id="tickerTfTag" class="tag-pill gold">1m</span>
+      <!-- CENTER: MT5 CHART WINDOW -->
+      <main class="mt5-panel chart-pane" aria-label="MT5 Chart Window">
+        <div class="chart-canvas-wrap">
+          <!-- MT5 Top-Left Floating Legend + One-Click Trading Widget -->
+          <div class="chart-top-overlay">
+            <div class="mt5-ohlc-legend" id="hudOhlcv">
+              <span class="leg-title" id="hudPairLabel">BTC/USDT, M1</span>
+              <span>O:<b id="hudO">--</b></span>
+              <span>H:<b id="hudH">--</b></span>
+              <span>L:<b id="hudL">--</b></span>
+              <span>C:<b id="hudC">--</b></span>
+              <span class="hide-xs">V:<b id="hudV">--</b></span>
+              <span class="text-blue">EMA9:<b id="hudEma9">--</b></span>
+              <span class="text-gold">EMA21:<b id="hudEma21">--</b></span>
+            </div>
+
+            <!-- Iconic MT5 One-Click Trading Box -->
+            <div class="mt5-oneclick-box" id="oneClickWidget">
+              <button type="button" id="oneClickSellBtn" class="oc-btn sell" title="Instant SELL Scalp Order">
+                <span class="oc-lbl">SELL</span>
+                <strong id="ocBidPrice" class="mono">--</strong>
+              </button>
+              <div class="oc-vol-mid">
+                <span class="oc-vol-cap">RISK %</span>
+                <input type="number" id="ocRiskInput" min="0.1" max="25" step="0.1" value="1.0" class="mono" aria-label="One-click risk percent" />
+                <span id="ocLotHint" class="oc-lot-sub mono">--</span>
               </div>
-              <div class="quote-price-row">
-                <span id="livePrice" class="chart-price mono">--</span>
-                <span id="priceChangePct" class="chg-badge neutral">0.00%</span>
-              </div>
+              <button type="button" id="oneClickBuyBtn" class="oc-btn buy" title="Instant BUY Scalp Order">
+                <span class="oc-lbl">BUY</span>
+                <strong id="ocAskPrice" class="mono">--</strong>
+              </button>
             </div>
           </div>
 
-          <!-- MT5-Style Quick Metrics -->
-          <div class="quote-metrics">
-            <div class="q-metric">
-              <span>High</span>
-              <strong id="metricHigh" class="mono">--</strong>
-            </div>
-            <div class="q-metric">
-              <span>Low</span>
-              <strong id="metricLow" class="mono">--</strong>
-            </div>
-            <div class="q-metric">
-              <span>ATR (14)</span>
-              <strong id="metricAtr" class="mono text-gold">--</strong>
-            </div>
-            <div class="q-metric">
-              <span>RSI (14)</span>
-              <strong id="metricRsi" class="mono">--</strong>
-            </div>
-            <div class="q-metric">
-              <span>Bar Close</span>
-              <strong id="candleCountdown" class="mono text-blue">00:00</strong>
-            </div>
-          </div>
-        </div>
-
-        <!-- Chart Viewport with Floating MT5 Legend -->
-        <div class="chart-box">
-          <div class="floating-ohlc" id="hudOhlcv">
-            <span class="ohlc-pair" id="hudPairLabel">BTC/USDT</span>
-            <span>O <b id="hudO">--</b></span>
-            <span>H <b id="hudH">--</b></span>
-            <span>L <b id="hudL">--</b></span>
-            <span>C <b id="hudC">--</b></span>
-            <span class="hide-xs">V <b id="hudV">--</b></span>
-            <span class="ema-fast">EMA9 <b id="hudEma9">--</b></span>
-            <span class="ema-slow">EMA21 <b id="hudEma21">--</b></span>
+          <!-- TradeTime Special Touch: AI Confluence Floating Pill (Top Right of Chart) -->
+          <div class="chart-ai-badge">
+            <span id="scannerRegimeBadge" class="regime-tag neutral">NEUTRAL</span>
+            <span id="scannerSummary" class="ai-summary-txt hide-sm">Analyzing bars...</span>
+            <div class="ai-bar"><div id="scannerMeterFill" class="ai-bar-fill" style="width: 0%"></div></div>
+            <strong id="scannerScoreText" class="mono text-gold">--%</strong>
           </div>
 
           <div id="chartContainer" class="chart-stage">
@@ -187,202 +286,111 @@
             </div>
           </div>
         </div>
-
-        <!-- Bottom Confluence Radar -->
-        <div class="confluence-strip">
-          <div class="conf-left">
-            <span class="conf-lbl">Confluence</span>
-            <span id="scannerRegimeBadge" class="regime-pill neutral">NEUTRAL</span>
-            <span id="scannerSummary" class="conf-summary">Scanning bar structure...</span>
-          </div>
-          <div class="conf-right">
-            <div class="conf-track">
-              <div id="scannerMeterFill" class="conf-fill" style="width: 0%"></div>
-            </div>
-            <span id="scannerScoreText" class="conf-pct mono">--%</span>
-          </div>
-        </div>
       </main>
 
-      <!-- RIGHT PANE: MT5 ORDER TICKET + BOT + RISK -->
-      <aside class="pane mt5-ticket-pane" aria-label="Execution & Bot Ticket">
-        <div class="pane-header">
-          <div class="pane-title-wrap">
-            <span id="botStatusDot" class="bot-dot active"></span>
-            <span class="pane-title">Scalp Execution</span>
+      <!-- RIGHT DOCK: MT5 ORDER TICKET & RISK SIZING -->
+      <aside class="mt5-panel right-ticket-dock" id="rightTicketPane" aria-label="Order Ticket and Sizing">
+        <div class="mt5-panel-bar">
+          <div class="ticket-head-left">
+            <span class="panel-cap" id="signalCardTitle">Order Ticket</span>
+            <span id="selectedSignalHint" class="mt5-tag gold hidden">PINNED</span>
           </div>
-
-          <button type="button" id="botMasterBtn" class="modern-switch active" aria-pressed="true">
-            <span class="switch-knob"></span>
-            <span id="botMasterLabel" class="switch-text">Bot Active</span>
-          </button>
+          <button type="button" id="jumpLatestBtn" class="btn-link-xs hidden">Latest</button>
         </div>
 
-        <div class="ticket-body">
-          <!-- Bot Controls -->
-          <div class="ticket-section">
-            <div class="ticket-row-between">
-              <div>
-                <div class="row-label">Auto-Signal Mode</div>
-                <div class="row-sub" id="botSubStatus">Scanning live bars</div>
-              </div>
-              <label class="ios-toggle">
-                <input type="checkbox" id="autoSignalToggle" checked />
-                <span class="ios-slider"></span>
-              </label>
+        <div class="ticket-scroll">
+          <!-- Active Signal Ticket -->
+          <div class="ticket-card">
+            <div id="activeSignalEmpty" class="ticket-empty">
+              <span>Waiting for setup on <strong id="emptyScanPair">BTC/USDT</strong> (<span id="emptyScanTf">1m</span>)</span>
+              <small>Click BUY/SELL One-Click or New Order / AI Scan</small>
             </div>
 
-            <div class="slider-wrap">
-              <div class="ticket-row-between">
-                <span class="row-label">Min Confidence</span>
-                <span id="confThresholdValue" class="mono text-gold">72%</span>
-              </div>
-              <input type="range" id="confThresholdSlider" min="65" max="95" step="1" value="72" class="modern-range" />
-            </div>
-
-            <button type="button" id="forceScanBtn" class="btn-mt5-scan">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <circle cx="11" cy="11" r="8" />
-                <path d="M21 21l-4.35-4.35" />
-              </svg>
-              <span>Scan Market / Test Signal</span>
-            </button>
-          </div>
-
-          <!-- Active Signal Order Ticket -->
-          <div class="ticket-section">
-            <div class="ticket-row-between">
-              <div class="ticket-title-group">
-                <span class="section-cap" id="signalCardTitle">Active Order Ticket</span>
-                <span id="selectedSignalHint" class="tag-pill gold hidden">Pinned</span>
-              </div>
-              <button type="button" id="jumpLatestBtn" class="btn-link-sm hidden">Latest</button>
-            </div>
-
-            <div id="activeSignalEmpty" class="setup-empty">
-              <span>Monitoring <strong id="emptyScanPair">BTC/USDT</strong> · <span id="emptyScanTf">1m</span></span>
-            </div>
-
-            <div id="activeSignalContent" class="setup-box hidden">
-              <div class="setup-top">
-                <div class="setup-dir">
-                  <span id="sigDirectionBadge" class="side-badge buy">BUY</span>
+            <div id="activeSignalContent" class="ticket-filled hidden">
+              <div class="tf-top-row">
+                <div class="tf-dir-box">
+                  <span id="sigDirectionBadge" class="side-pill buy">BUY</span>
                   <div>
-                    <div id="sigPairTf" class="setup-pair">BTC/USDT · 1m</div>
-                    <div id="sigTime" class="setup-time mono">--:--:--</div>
+                    <div id="sigPairTf" class="tf-pair">BTC/USDT · 1m</div>
+                    <div id="sigTime" class="tf-time mono">--:--:--</div>
                   </div>
                 </div>
-                <div class="conf-pill-box">
-                  <span>CONF</span>
-                  <strong id="sigConfidence" class="mono">84%</strong>
+                <div class="tf-conf">
+                  <small>CONF</small>
+                  <strong id="sigConfidence" class="mono text-gold">84%</strong>
                 </div>
               </div>
 
-              <div class="setup-status-bar">
-                <span id="sigStatusBadge" class="status-badge open">OPEN</span>
+              <div class="tf-status-row">
+                <span id="sigStatusBadge" class="status-pill open">OPEN</span>
                 <span id="sigRR" class="mono text-muted">R:R 1:1.6 / 1:2.8</span>
               </div>
 
-              <div class="ticket-levels">
-                <div class="t-lvl entry">
-                  <span>Entry</span>
-                  <strong id="sigEntry" class="mono">--</strong>
-                </div>
-                <div class="t-lvl sl">
-                  <span>Stop Loss</span>
-                  <strong id="sigSL" class="mono">--</strong>
-                </div>
-                <div class="t-lvl tp1">
-                  <span>TP 1</span>
-                  <strong id="sigTP1" class="mono">--</strong>
-                </div>
-                <div class="t-lvl tp2">
-                  <span>TP 2</span>
-                  <strong id="sigTP2" class="mono">--</strong>
-                </div>
+              <div class="mt5-levels-grid">
+                <div class="lvl-cell entry"><span>Entry</span><strong id="sigEntry" class="mono">--</strong></div>
+                <div class="lvl-cell sl"><span>S / L</span><strong id="sigSL" class="mono">--</strong></div>
+                <div class="lvl-cell tp1"><span>T / P 1</span><strong id="sigTP1" class="mono">--</strong></div>
+                <div class="lvl-cell tp2"><span>T / P 2</span><strong id="sigTP2" class="mono">--</strong></div>
               </div>
 
-              <div id="sigFactors" class="factors-wrap"></div>
+              <div id="sigFactors" class="factors-list"></div>
             </div>
           </div>
 
-          <!-- MT5 Lot & Risk Sizing -->
-          <div class="ticket-section">
-            <div class="ticket-row-between">
-              <span class="section-cap">Position &amp; Lot Size</span>
-              <span id="calcBasisBadge" class="tag-pill blue">LIVE ATR</span>
+          <!-- Position & Risk Sizing -->
+          <div class="ticket-card">
+            <div class="ticket-subhead">
+              <span>Volume &amp; Risk Calculator</span>
+              <span id="calcBasisBadge" class="mt5-tag blue">LIVE ATR</span>
             </div>
 
-            <div class="input-2col">
-              <div class="field-mini">
+            <div class="calc-2col">
+              <div class="mt5-field">
                 <label for="accountBalanceInput">Balance ($)</label>
                 <input type="number" id="accountBalanceInput" min="10" step="100" value="10000" />
               </div>
-              <div class="field-mini">
+              <div class="mt5-field">
                 <label for="riskPercentInput">Risk (%)</label>
                 <input type="number" id="riskPercentInput" min="0.1" max="25" step="0.1" value="1.0" />
               </div>
             </div>
 
-            <div class="preset-row">
+            <div class="preset-grid">
               <button type="button" class="preset-btn" data-risk="0.5">0.5%</button>
               <button type="button" class="preset-btn active" data-risk="1.0">1%</button>
               <button type="button" class="preset-btn" data-risk="2.0">2%</button>
               <button type="button" class="preset-btn" data-risk="3.0">3%</button>
             </div>
 
-            <div class="lot-result-box">
-              <span>Recommended Volume</span>
+            <div class="vol-highlight">
+              <span>Lot / Position Size</span>
               <strong id="calcPositionSize" class="mono text-gold">--</strong>
             </div>
 
-            <div class="mini-kv-list">
+            <div class="kv-rows">
               <div><span>Risk Capital</span><strong id="calcRiskUsd" class="mono text-red">$100.00</strong></div>
               <div><span>Stop Distance</span><strong id="calcStopDist" class="mono">--</strong></div>
-              <div><span>Target (TP1 / TP2)</span><strong id="calcTargetProfit" class="mono text-green">--</strong></div>
+              <div><span>Est. TP1 / TP2</span><strong id="calcTargetProfit" class="mono text-green">--</strong></div>
             </div>
           </div>
         </div>
       </aside>
     </div>
 
-    <!-- BOTTOM DOCK: MT5 TOOLBOX (TRADE / HISTORY / EXPOSURE) -->
-    <section class="pane mt5-toolbox" aria-label="MT5 Toolbox">
-      <div class="toolbox-header">
-        <div class="toolbox-tabs" id="toolboxTabs" role="tablist">
-          <button type="button" class="tb-tab active" data-tb="ALL">
-            All Signals <span id="logCountBadge" class="tb-count">0</span>
-          </button>
-          <button type="button" class="tb-tab" data-tb="OPEN">
-            Trade (Open) <span id="openCountBadge" class="tb-count">0</span>
-          </button>
-          <button type="button" class="tb-tab" data-tb="CLOSED">
-            History <span id="closedCountBadge" class="tb-count">0</span>
-          </button>
-          <button type="button" class="tb-tab" data-tb="STATS">
-            Account &amp; Stats
-          </button>
-        </div>
-
-        <div class="toolbox-summary">
-          <span class="sum-item">Win Rate: <strong id="statWinRate" class="mono text-blue">0.0%</strong></span>
-          <span class="sum-item">Net R: <strong id="statNetR" class="mono">0.00R</strong></span>
-          <span class="sum-item">Net P&amp;L: <strong id="statNetPnl" class="mono">$0.00</strong></span>
-          <button type="button" id="clearHistoryBtn" class="btn-clear-tb">Clear</button>
-        </div>
-      </div>
-
-      <!-- Signals Table View -->
-      <div id="toolboxTableWrap" class="toolbox-table-wrap">
-        <table class="mt5-table">
+    <!-- BOTTOM DOCK: AUTHENTIC MT5 TOOLBOX -->
+    <footer class="mt5-panel mt5-toolbox" aria-label="MT5 Toolbox">
+      <!-- Content Area -->
+      <div id="toolboxTableWrap" class="tb-table-scroll">
+        <table class="mt5-grid-table">
           <thead>
             <tr>
               <th>Time</th>
+              <th>Order / Signal</th>
               <th>Symbol</th>
               <th>TF</th>
               <th>Type</th>
               <th>Conf</th>
-              <th>Entry</th>
+              <th>Entry Price</th>
               <th>S / L</th>
               <th>T / P 1</th>
               <th>T / P 2</th>
@@ -392,53 +400,68 @@
           </thead>
           <tbody id="tradeLogBody">
             <tr class="empty-row">
-              <td colspan="11">No signals yet. Click <strong>Scan Market / Test Signal</strong> or enable Auto-Signal Mode.</td>
+              <td colspan="12">No active orders. Use <strong>BUY / SELL</strong> One-Click on chart or <strong>New Order / AI Scan</strong>.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <!-- Performance / Stats Tab View -->
-      <div id="toolboxStatsWrap" class="toolbox-stats-wrap hidden">
-        <div class="stats-kpi-row">
-          <div class="stat-card-tb">
-            <span>Total Signals</span>
-            <strong id="statTotal" class="mono">0</strong>
-          </div>
-          <div class="stat-card-tb">
+      <!-- Exposure / Account Stats Tab -->
+      <div id="toolboxStatsWrap" class="tb-stats-view hidden">
+        <div class="tb-kpi-grid">
+          <div class="tb-kpi"><span>Total Signals</span><strong id="statTotal" class="mono">0</strong></div>
+          <div class="tb-kpi">
             <span>Wins / Losses</span>
-            <strong class="mono">
-              <span id="statWins" class="text-green">0</span>
-              <span class="text-dim">/</span>
-              <span id="statLosses" class="text-red">0</span>
-            </strong>
+            <strong class="mono"><span id="statWins" class="text-green">0</span> / <span id="statLosses" class="text-red">0</span></strong>
           </div>
-          <div class="stat-card-tb">
-            <span>Win Rate Progress</span>
-            <div class="wr-bar-wrap">
-              <div class="winrate-track"><div id="statWinRateBar" class="winrate-fill" style="width: 0%"></div></div>
-              <span id="statWinRateMirror" class="mono text-blue">0.0%</span>
+          <div class="tb-kpi">
+            <span>Win Rate</span>
+            <div class="wr-inline">
+              <div class="wr-track"><div id="statWinRateBar" class="wr-fill" style="width: 0%"></div></div>
+              <strong id="statWinRateMirror" class="mono text-blue">0.0%</strong>
             </div>
           </div>
-          <div class="stat-card-tb">
-            <span>Net Realized P&amp;L</span>
-            <strong id="statNetPnlMirror" class="mono">$0.00</strong>
-          </div>
+          <div class="tb-kpi"><span>Net Realized P&amp;L</span><strong id="statNetPnlMirror" class="mono">$0.00</strong></div>
         </div>
       </div>
-    </section>
+
+      <!-- Journal Tab -->
+      <div id="toolboxJournalWrap" class="tb-journal-view hidden">
+        <div id="journalList" class="journal-list"></div>
+      </div>
+
+      <!-- MT5 Iconic Account Summary Strip -->
+      <div class="mt5-account-strip">
+        <div class="acc-strip-items">
+          <span>Balance: <strong id="stripBalance" class="mono">$10,000.00</strong></span>
+          <span>Net P&amp;L: <strong id="statNetPnl" class="mono">$0.00</strong></span>
+          <span>Net R: <strong id="statNetR" class="mono">0.00R</strong></span>
+          <span>Win Rate: <strong id="statWinRate" class="mono text-blue">0.0%</strong></span>
+        </div>
+        <button type="button" id="clearHistoryBtn" class="btn-clear-mt5">Clear</button>
+      </div>
+
+      <!-- MT5 Bottom Tab Strip -->
+      <div class="mt5-toolbox-tabs" id="toolboxTabs" role="tablist">
+        <button type="button" class="tb-tab active" data-tb="OPEN">Trade <span id="openCountBadge" class="tb-num">0</span></button>
+        <button type="button" class="tb-tab" data-tb="HISTORY">History <span id="closedCountBadge" class="tb-num">0</span></button>
+        <button type="button" class="tb-tab" data-tb="ALL">All Signals <span id="logCountBadge" class="tb-num">0</span></button>
+        <button type="button" class="tb-tab" data-tb="STATS">Exposure</button>
+        <button type="button" class="tb-tab" data-tb="JOURNAL">Journal <span id="journalCountBadge" class="tb-num">0</span></button>
+      </div>
+    </footer>
   </div>
 
   <!-- CUSTOM SYMBOL MODAL -->
   <div id="customSymbolModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
-    <div class="modal-glass">
+    <div class="modal-box">
       <div class="modal-top">
-        <h3 id="customModalTitle">Add Symbol to Market Watch</h3>
+        <h3 id="customModalTitle">Market Watch — Add Symbol</h3>
         <button type="button" id="closeCustomModalBtn" class="modal-close" aria-label="Close">&times;</button>
       </div>
       <form id="customSymbolForm" class="modal-form">
-        <p class="modal-desc">Enter any Crypto, Forex, or Index pair (e.g. <code>XRP/USDT</code>, <code>USD/JPY</code>, <code>US30/USD</code>)</p>
-        <input type="text" id="customSymbolInput" class="modern-input" placeholder="e.g. AVAX/USDT or USD/JPY" autocomplete="off" required />
+        <p class="modal-desc">Enter Crypto, Forex, or Index pair (e.g. <code>XRP/USDT</code>, <code>USD/JPY</code>, <code>US30/USD</code>)</p>
+        <input type="text" id="customSymbolInput" class="mt5-input" placeholder="e.g. AVAX/USDT or USD/JPY" autocomplete="off" required />
         <div class="sugg-row">
           <button type="button" class="sugg-chip" data-sym="XRP/USDT">XRP/USDT</button>
           <button type="button" class="sugg-chip" data-sym="DOGE/USDT">DOGE/USDT</button>
@@ -446,8 +469,8 @@
           <button type="button" class="sugg-chip" data-sym="AUD/USD">AUD/USD</button>
         </div>
         <div class="modal-actions">
-          <button type="button" id="cancelCustomModalBtn" class="btn-ghost-modern">Cancel</button>
-          <button type="submit" class="btn-primary-modern">Add &amp; Open Chart</button>
+          <button type="button" id="cancelCustomModalBtn" class="btn-ghost-mt5">Cancel</button>
+          <button type="submit" class="btn-gold-mt5">Show Symbol</button>
         </div>
       </form>
     </div>
@@ -455,21 +478,21 @@
 
   <!-- SUPABASE AUTH MODAL -->
   <div id="authModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
-    <div class="modal-glass">
+    <div class="modal-box">
       <div class="modal-top">
         <h3 id="authModalTitle">Account &amp; Cloud Sync</h3>
         <button type="button" id="closeAuthModalBtn" class="modal-close" aria-label="Close">&times;</button>
       </div>
 
       <div id="authSignedInView" class="modal-form hidden">
-        <div class="signed-in-card">
-          <span class="tag-pill blue">SIGNED IN</span>
-          <strong id="authUserEmail" class="signed-email">--</strong>
-          <p class="modal-desc">Your scalping orders, risk profile, and bot preferences are privately synced to Supabase.</p>
+        <div class="signed-in-box">
+          <span class="mt5-tag blue">SIGNED IN</span>
+          <strong id="authUserEmail">--</strong>
+          <p class="modal-desc">Orders, risk settings, and bot parameters are synced privately to Supabase.</p>
         </div>
         <div class="modal-actions">
-          <button type="button" id="authSignOutBtn" class="btn-danger-modern">Sign Out</button>
-          <button type="button" id="authDoneBtn" class="btn-primary-modern">Done</button>
+          <button type="button" id="authSignOutBtn" class="btn-danger-mt5">Sign Out</button>
+          <button type="button" id="authDoneBtn" class="btn-gold-mt5">Done</button>
         </div>
       </div>
 
@@ -479,21 +502,21 @@
           <button type="button" class="auth-tab" data-mode="signup">Create Account</button>
         </div>
 
-        <div class="field-mini">
+        <div class="mt5-field">
           <label for="authEmailInput">Email</label>
-          <input type="email" id="authEmailInput" class="modern-input lowercase" placeholder="trader@example.com" required />
+          <input type="email" id="authEmailInput" class="mt5-input lowercase" placeholder="trader@example.com" required />
         </div>
 
-        <div class="field-mini">
+        <div class="mt5-field">
           <label for="authPasswordInput">Password (min 6 chars)</label>
-          <input type="password" id="authPasswordInput" class="modern-input lowercase" minlength="6" placeholder="••••••••" required />
+          <input type="password" id="authPasswordInput" class="mt5-input lowercase" minlength="6" placeholder="••••••••" required />
         </div>
 
         <div id="authFeedbackBox" class="auth-feedback hidden"></div>
 
         <div class="modal-actions">
-          <button type="button" id="cancelAuthModalBtn" class="btn-ghost-modern">Continue as Guest</button>
-          <button type="submit" id="authSubmitBtn" class="btn-primary-modern">Sign In</button>
+          <button type="button" id="cancelAuthModalBtn" class="btn-ghost-mt5">Guest Mode</button>
+          <button type="submit" id="authSubmitBtn" class="btn-gold-mt5">Sign In</button>
         </div>
       </form>
     </div>
