@@ -406,6 +406,87 @@
       const f = Math.pow(10, decimals);
       return Math.round(v * f) / f;
     }
+
+    /**
+     * Powers the MT5 Market Watch panel with live batched Binance 24hr tickers
+     * and smooth simulated ticks for non-Binance/offline pairs.
+     */
+    startMarketWatch(getPairsFn, onWatchUpdate) {
+      if (this.watchTimer) clearInterval(this.watchTimer);
+      this.watchQuotes = this.watchQuotes || {};
+
+      const poll = async () => {
+        const pairs = getPairsFn() || [];
+        const binancePairs = pairs.filter((p) => p.binanceSymbol);
+
+        if (binancePairs.length > 0) {
+          const syms = JSON.stringify(binancePairs.map((p) => p.binanceSymbol));
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 2800);
+            const res = await fetch(
+              `https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(syms)}`,
+              { signal: ctrl.signal }
+            );
+            clearTimeout(t);
+            if (res.ok) {
+              const rows = await res.json();
+              if (Array.isArray(rows)) {
+                rows.forEach((r) => {
+                  const match = binancePairs.find((p) => p.binanceSymbol === r.symbol);
+                  if (!match) return;
+                  const price = parseFloat(r.lastPrice);
+                  const chg = parseFloat(r.priceChangePercent);
+                  if (Number.isFinite(price)) {
+                    this.lastPriceCache[match.symbol] = price;
+                    this.watchQuotes[match.symbol] = {
+                      price: this._round(price, match.decimals),
+                      changePct: Number.isFinite(chg) ? chg : 0,
+                      live: true,
+                    };
+                  }
+                });
+              }
+            }
+          } catch (e) {
+            // fallback to local ticks below
+          }
+        }
+
+        // Ensure every pair has an entry (using live cache or smooth simulated quote)
+        pairs.forEach((p) => {
+          const prev = this.watchQuotes[p.symbol];
+          const cached = this.lastPriceCache[p.symbol];
+          if (cached && (!prev || this.pairConfig?.symbol === p.symbol)) {
+            this.watchQuotes[p.symbol] = {
+              price: this._round(cached, p.decimals),
+              changePct: prev?.changePct ?? 0,
+              live: prev?.live ?? (this.pairConfig?.symbol === p.symbol && this.mode === 'LIVE'),
+            };
+          } else if (!prev) {
+            const base = cached || p.basePrice;
+            this.watchQuotes[p.symbol] = {
+              price: this._round(base, p.decimals),
+              changePct: Number(((Math.random() - 0.48) * 0.45).toFixed(2)),
+              live: false,
+            };
+          } else if (!prev.live && this.pairConfig?.symbol !== p.symbol) {
+            const delta = (Math.random() - 0.5) * p.baseVol * 0.45;
+            const nextP = this._round(prev.price * (1 + delta), p.decimals);
+            this.watchQuotes[p.symbol] = {
+              price: nextP,
+              changePct: Number((prev.changePct + delta * 100).toFixed(2)),
+              live: false,
+            };
+          }
+        });
+
+        onWatchUpdate?.({ ...this.watchQuotes });
+      };
+
+      poll();
+      this.watchTimer = setInterval(poll, 3500);
+    }
   }
 
   TradeTime.DataFeed = new DataFeedManager();
